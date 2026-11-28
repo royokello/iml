@@ -418,6 +418,9 @@ def main(
 
             if current_step >= steps:
                 flush_pending_loss_logs()
+                if current_step % checkpoint_steps != 0:
+                    save_checkpoint()
+                    print(f"  * final checkpoint saved at step {current_step}.")
                 break
 
         first_sample_index = 0

@@ -271,6 +271,16 @@ def main(
 
         pending_loss_logs.clear()
 
+    def save_checkpoint() -> None:
+        checkpoint_filepath = models_dirpath / f"{current_step:06d}.safetensors"
+        save_file(build_lora_state_dict(transformer), str(checkpoint_filepath), metadata=checkpoint_metadata)
+        optimizer_filepath = checkpoint_filepath.with_suffix(".optimizer.pt")
+        torch.save(optimizer.state_dict(), str(optimizer_filepath))
+        print(f"  * saved optimizer to {optimizer_filepath}")
+        for other_optimizer_filepath in models_dirpath.glob("*.optimizer.pt"):
+            if other_optimizer_filepath != optimizer_filepath:
+                other_optimizer_filepath.unlink()
+
     while current_step < steps:
 
         for sample_index in range(first_sample_index, dataset_size):
@@ -368,26 +378,12 @@ def main(
 
             if current_step % checkpoint_steps == 0:
                 flush_pending_loss_logs()
-                checkpoint_filepath = models_dirpath / f"{current_step:06d}.safetensors"
-                lora_state_dict = build_lora_state_dict(transformer)
-                save_file(lora_state_dict, str(checkpoint_filepath), metadata=checkpoint_metadata)
-
-                optimizer_filepath = checkpoint_filepath.with_suffix(".optimizer.pt")
-                torch.save(optimizer.state_dict(), str(optimizer_filepath))
-                print(f"  * saved optimizer to {optimizer_filepath}")
-                for other_optimizer_filepath in models_dirpath.glob("*.optimizer.pt"):
-                    if other_optimizer_filepath == optimizer_filepath:
-                        continue
-                    other_optimizer_filepath.unlink()
+                save_checkpoint()
 
             if not stop_filepath.is_file():
                 flush_pending_loss_logs()
                 print("  * stop.txt deleted — saving final checkpoint ...")
-                checkpoint_filepath = models_dirpath / f"{current_step:06d}.safetensors"
-                lora_state_dict = build_lora_state_dict(transformer)
-                save_file(lora_state_dict, str(checkpoint_filepath), metadata=checkpoint_metadata)
-                optimizer_filepath = checkpoint_filepath.with_suffix(".optimizer.pt")
-                torch.save(optimizer.state_dict(), str(optimizer_filepath))
+                save_checkpoint()
                 print(f"  * stop checkpoint saved at step {current_step}. Exiting.")
                 return
 
@@ -412,6 +408,9 @@ def main(
 
             if current_step >= steps:
                 flush_pending_loss_logs()
+                if current_step % checkpoint_steps != 0:
+                    save_checkpoint()
+                    print(f"  * final checkpoint saved at step {current_step}.")
                 break
 
         first_sample_index = 0
