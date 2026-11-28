@@ -53,7 +53,7 @@ def _quantize_text_encoder(
         print(f" * {target_method}: {len(target_names)} tensors")
 
     quant_name = replace_hyphens_with_underscores(method)
-    output_path = output_dir / f"{quant_name}_quant.safetensors"
+    output_path = output_dir / f"{quant_name}.safetensors"
 
     print(f"Applying {method} mixed-precision quantization for Flux3 text encoder ...")
     quantize_start = time.perf_counter()

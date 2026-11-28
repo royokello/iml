@@ -165,7 +165,9 @@ def _bn_stats(vae, like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 def encode_image_latent(vae, image: Image.Image, device: torch.device) -> tuple[torch.Tensor, int, int]:
     """Encode an image into normalized latent tokens.
 
-    The VAE must be on `device` in fp16. The image sides must be multiples of 16.
+    The VAE must be on `device`. The image tensor is cast to the dtype of the
+    VAE, so an fp32 VAE encodes in fp32. The image sides must be multiples of
+    16.
 
     Args:
         vae: The Flux 2 VAE.
@@ -179,7 +181,7 @@ def encode_image_latent(vae, image: Image.Image, device: torch.device) -> tuple[
 
     processor = Flux2ImageProcessor(vae_scale_factor=_vae_scale_factor(vae) * 2)
     processor.check_image_input(image)
-    tensor = processor.preprocess(image).to(device=device, dtype=torch.float16)
+    tensor = processor.preprocess(image).to(device=device, dtype=vae.dtype)
 
     with torch.inference_mode():
         latent = _patchify_latents(_retrieve_latents(vae.encode(tensor)))
@@ -191,7 +193,8 @@ def encode_image_latent(vae, image: Image.Image, device: torch.device) -> tuple[
 def decode_tokens(vae, tokens: torch.Tensor, height: int, width: int) -> Image.Image:
     """Decode latent tokens into an image.
 
-    The VAE must be on the device of `tokens`, in fp16.
+    The VAE must be on the device of `tokens`. The latents are cast to the dtype
+    of the VAE, so an fp32 VAE decodes in fp32.
 
     Args:
         vae: The Flux 2 VAE.

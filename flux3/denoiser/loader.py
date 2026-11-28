@@ -13,7 +13,7 @@ from flux2.denoiser.loader import (
 )
 from flux3.denoiser.targets import _build_flux3_denoiser_target_tensors
 from flux3.models.denoiser.transformer import Flux3Transformer2DModel
-from utils.loaders.sharded import load_local_sharded_checkpoint, stream_local_sharded_checkpoint
+from utils.loaders.sharded import load_local_sharded_checkpoint
 from utils.loaders.single import load_local_single_checkpoint, stream_local_single_checkpoint
 from utils.quant.linear import QuantizedLinear
 from utils.quant.name import convert_quant_ranks
@@ -37,7 +37,7 @@ def _build_model_from_config(model_dir: Path, variant: str, *, device: str = "me
 
     default_dtype = torch.get_default_dtype()
     try:
-        torch.set_default_dtype(torch.float16)
+        torch.set_default_dtype(torch.bfloat16)
         with torch.device(device):
             model = Flux3Transformer2DModel(**init_kwargs)
     finally:
@@ -74,57 +74,34 @@ def _bf16_modules(model: torch.nn.Module, bf16_names: list[str]) -> list[torch.n
     return modules
 
 
-def _cast_float_tensors_except(
-    module: torch.nn.Module,
-    dtype: torch.dtype,
-    skip: set[torch.nn.Module],
-) -> None:
-    if module in skip:
-        return
-
-    for parameter_name, parameter in module.named_parameters(recurse=False):
-        if parameter is not None and parameter.is_floating_point() and parameter.dtype != dtype:
-            module._parameters[parameter_name] = torch.nn.Parameter(
-                parameter.to(dtype=dtype),
-                requires_grad=parameter.requires_grad,
-            )
-
-    for buffer_name, buffer in module.named_buffers(recurse=False):
-        if buffer is not None and buffer.is_floating_point() and buffer.dtype != dtype:
-            module._buffers[buffer_name] = buffer.to(dtype=dtype)
-
-    for child in module.children():
-        if isinstance(child, QuantizedLinear):
-            continue
-        _cast_float_tensors_except(child, dtype, skip)
-
-
 def load_flux3_denoiser(
     path: str | Path,
     quant_method: str | None = None,
     variant: str = "distill",
     *,
-    offloading: bool = False,
-    stream_load: bool | None = None,
+    quant_dir: str | Path | None = None,
     stream_denoiser: bool = False,
 ) -> Flux3Transformer2DModel:
     """Load the Flux 3 denoiser.
 
     Args:
         path: The `transformer` folder, or the `transformer/<variant>` folder.
-        quant_method: A quantization method name, or None for fp16 weights.
+        quant_method: A quantization method name, or None for unquantized weights.
         variant: `base` or `distill`. `distill` builds the flow-map model.
-        offloading: If true, build the model on the CPU and keep the weights there.
-        stream_load: If true, copy tensors into the model one at a time. Defaults
-            to the value of `offloading`.
-        stream_denoiser: Keep the quantized weights in pinned host memory and
-            copy each layer onto the GPU for its own multiply. Requires
-            `quant_method`.
+        quant_dir: The folder that holds the quantized checkpoint files. The
+            file is read from `<quant_dir>/<variant>`, which replaces the
+            default `<transformer>/<variant>` search folder. `config.json` still
+            comes from `path`. Use it to load checkpoints that live outside the
+            model tree.
+        stream_denoiser: Build the model on the CPU, read the checkpoint into
+            pinned host memory one tensor at a time, and copy each layer onto
+            the GPU for its own multiply. Requires `quant_method`. Without it
+            the model is built on the meta device and loaded in one pass.
 
     Returns:
-        The denoiser in eval mode. Float weights are fp16. The weights in the
-        `bf16` target group (QK norms, embedders, `norm_out`, `proj_out`) are
-        bf16. `QuantizedLinear` layers keep their own dtypes.
+        The denoiser in eval mode. Float weights keep the dtype they have in
+        the checkpoint: bf16 for the Flux 3 Klein files. `QuantizedLinear`
+        layers keep their own dtypes.
 
     Raises:
         ValueError: If `variant` is not `base` or `distill`, or if `path` points
@@ -148,13 +125,14 @@ def load_flux3_denoiser(
     # ---- Quantization setup ----
     if quant_method is not None:
         quant_method_key = quant_method.replace("-", "_")
-        rank_1_method, rank_2_method = convert_quant_ranks(quant_method, 2)
+        rank_1_method, rank_2_method, rank_3_method = convert_quant_ranks(quant_method, 3)
     else:
-        quant_method_key = rank_1_method = rank_2_method = None
+        quant_method_key = rank_1_method = rank_2_method = rank_3_method = None
 
     target_tensors = _build_flux3_denoiser_target_tensors()
     rank_1_linear = target_tensors_to_linear_names(target_tensors["rank_1"])
     rank_2_linear = target_tensors_to_linear_names(target_tensors["rank_2"])
+    rank_3_linear = target_tensors_to_linear_names(target_tensors["rank_3"])
 
     # ---- Resolve folders ----
     model_dir = Path(path).expanduser().resolve()
@@ -176,33 +154,32 @@ def load_flux3_denoiser(
     if not checkpoint_dir.is_dir():
         raise FileNotFoundError(f"Denoiser checkpoint directory not found: {checkpoint_dir}")
 
-    build_device = "cpu" if offloading else "meta"
+    build_device = "cpu" if stream_denoiser else "meta"
     model = _build_model_from_config(model_dir, variant, device=build_device)
-    # The bf16 tensors stay bf16, as in the source. The model casts them to fp32 when it uses them.
+    # The bf16 tensors stay bf16, as in the source. The model casts them to the
+    # compute dtype or fp32 when it uses them.
     bf16_modules = _bf16_modules(model, target_tensors["bf16"])
     for module in bf16_modules:
         module.to(dtype=torch.bfloat16)
-    if stream_load is None:
-        stream_load = offloading
 
     # ---- Quantized checkpoint path ----
     quantized_checkpoint_path = None
     if quant_method is not None:
-        quantized_checkpoint_path = checkpoint_dir / f"{quant_method_key}_quant.safetensors"
+        quant_source_dir = (
+            Path(quant_dir).expanduser().resolve() / variant if quant_dir is not None else checkpoint_dir
+        )
+        quantized_checkpoint_path = quant_source_dir / f"{quant_method_key}.safetensors"
         if not quantized_checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {quantized_checkpoint_path}. Run the denoiser quantizer first."
             )
-        print(f"    using saved quantized checkpoint: {quantized_checkpoint_path.name}")
+        print(f"    using saved quantized checkpoint: {quantized_checkpoint_path}")
 
     # ---- Load weights ----
     if quantized_checkpoint_path is None:
         single_path = checkpoint_dir / "diffusion_pytorch_model.safetensors"
         if single_path.is_file():
-            if stream_load:
-                incompatible = stream_local_single_checkpoint(model, single_path, offloading=offloading)
-            else:
-                incompatible = load_local_single_checkpoint(model, single_path)
+            incompatible = load_local_single_checkpoint(model, single_path)
             problems = incompatible.get("unexpected_keys") or incompatible.get("missing_keys")
             if problems:
                 raise RuntimeError(
@@ -213,25 +190,15 @@ def load_flux3_denoiser(
         elif any(checkpoint_dir.glob(_SHARD_PATTERN)):
             _check_shard_keys(model, checkpoint_dir)
             print(f"    loading sharded checkpoint from {checkpoint_dir}")
-            if stream_load:
-                stream_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern=_SHARD_PATTERN,
-                    offloading=offloading,
-                )
-            else:
-                load_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern=_SHARD_PATTERN,
-                )
+            load_local_sharded_checkpoint(
+                model,
+                checkpoint_dir,
+                index_filename=None,
+                shard_pattern=_SHARD_PATTERN,
+            )
         else:
             raise FileNotFoundError(f"Denoiser checkpoint not found in {checkpoint_dir}")
-        if not offloading:
-            _materialize_meta_tensors(model)
+        _materialize_meta_tensors(model)
     else:
         checkpoint_keys = _list_checkpoint_keys(quantized_checkpoint_path)
         replace_targeted_linear_modules(
@@ -250,20 +217,29 @@ def load_flux3_denoiser(
             linear_cls=linear_cls,
             checkpoint_keys=checkpoint_keys,
         )
+        replace_targeted_linear_modules(
+            model,
+            method=rank_3_method,
+            target_linear_names=rank_3_linear,
+            quantize_weights=False,
+            linear_cls=linear_cls,
+            checkpoint_keys=checkpoint_keys,
+        )
 
-        if stream_load:
-            incompatible = stream_local_single_checkpoint(model, quantized_checkpoint_path, offloading=offloading)
+        if stream_denoiser:
+            incompatible = stream_local_single_checkpoint(model, quantized_checkpoint_path, offloading=True)
         else:
             incompatible = load_local_single_checkpoint(model, quantized_checkpoint_path)
         if incompatible.get("unexpected_keys"):
             raise RuntimeError(
                 "Unexpected keys in denoiser checkpoint: " + ", ".join(sorted(incompatible["unexpected_keys"]))
             )
-        if not offloading:
+        if not stream_denoiser:
             _materialize_meta_tensors(model)
 
     # ---- Final dtypes ----
-    _cast_float_tensors_except(model, torch.float16, set(bf16_modules))
+    # Keep the dtype that each tensor has in the checkpoint. `load_state_dict`
+    # uses `assign=True`, so a bf16 tensor stays bf16. Do not force one dtype.
 
     if stream_denoiser:
         pin_quantized_buffers(model)

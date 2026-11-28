@@ -18,6 +18,8 @@ from utils.quant.name import convert_quant_ranks
 from utils.quant.replace import replace_targeted_linear_modules, target_tensors_to_linear_names
 from utils.text import replace_hyphens_with_underscores
 
+from krea_2.text_encoder.embedding import QuantizedEmbedding
+
 _LANGUAGE_PREFIX = "model.language_model."
 _VISUAL_PREFIX = "model.visual."
 _CHECKED_CONFIG_KEYS = (
@@ -58,6 +60,16 @@ def _list_checkpoint_keys(checkpoint_path: Path) -> set[str]:
         return {_strip_language_prefix(name) for name in handle.keys()}
 
 
+def _wrap_quantized_embedding(model: nn.Module, checkpoint_keys: set[str]) -> None:
+    """Replace the token embedding with the q8 table when the file holds it."""
+    if "embed_tokens.sub_scales" not in checkpoint_keys:
+        return
+    embedding = model.embed_tokens
+    if isinstance(embedding, QuantizedEmbedding):
+        return
+    model.embed_tokens = QuantizedEmbedding.from_prequantized(embedding, method="q8")
+
+
 def _build_config(model_dir: Path) -> Qwen3Config:
     with (model_dir / "config.json").open("r", encoding="utf-8") as handle:
         full_config = json.load(handle)
@@ -82,7 +94,7 @@ def _build_config(model_dir: Path) -> Qwen3Config:
             raise RuntimeError(
                 f"Text encoder config key {key!r} is {getattr(config, key)!r}, expected {text_config[key]!r}."
             )
-    config.dtype = torch.float16
+    config.dtype = torch.bfloat16
     return config
 
 
@@ -104,7 +116,7 @@ def _shard_paths(model_dir: Path) -> list[Path]:
     )
 
 
-def _load_fp16_weights(model: nn.Module, model_dir: Path) -> None:
+def _load_weights(model: nn.Module, model_dir: Path) -> None:
     state_dict: dict[str, torch.Tensor] = {}
     for shard_path in _shard_paths(model_dir):
         with safe_open(str(shard_path), framework="pt", device="cpu") as handle:
@@ -112,10 +124,7 @@ def _load_fp16_weights(model: nn.Module, model_dir: Path) -> None:
                 mapped = _map_checkpoint_key(name)
                 if mapped is None:
                     continue
-                tensor = handle.get_tensor(name)
-                if tensor.is_floating_point():
-                    tensor = tensor.to(dtype=torch.float16)
-                state_dict[mapped] = tensor
+                state_dict[mapped] = handle.get_tensor(name)
 
     incompatible = model.load_state_dict(state_dict, strict=False, assign=True)
     if incompatible.unexpected_keys or incompatible.missing_keys:
@@ -135,7 +144,7 @@ def load_flux3_text_encoder(path: str | Path, quant_method: str | None = None) -
 
     Args:
         path: The `text_encoder` folder.
-        quant_method: A quantization method name, or None for fp16 weights.
+        quant_method: A quantization method name, or None for unquantized weights.
 
     Returns:
         The text model with the Qwen3 text layers.
@@ -151,18 +160,19 @@ def load_flux3_text_encoder(path: str | Path, quant_method: str | None = None) -
 
     if quant_method is not None:
         quant_method_key = replace_hyphens_with_underscores(quant_method)
-        rank_1_method, rank_2_method = convert_quant_ranks(quant_method, 2)
+        rank_1_method, rank_2_method, rank_3_method = convert_quant_ranks(quant_method, 3)
     else:
-        quant_method_key = rank_1_method = rank_2_method = None
+        quant_method_key = rank_1_method = rank_2_method = rank_3_method = None
 
     target_tensors = _build_flux3_text_encoder_target_tensors()
     rank_1_linear = target_tensors_to_linear_names(target_tensors["rank_1"], key_transform=_strip_language_prefix)
     rank_2_linear = target_tensors_to_linear_names(target_tensors["rank_2"], key_transform=_strip_language_prefix)
+    rank_3_linear = target_tensors_to_linear_names(target_tensors["rank_3"], key_transform=_strip_language_prefix)
 
     config = _build_config(model_dir)
     default_dtype = torch.get_default_dtype()
     try:
-        torch.set_default_dtype(torch.float16)
+        torch.set_default_dtype(torch.bfloat16)
         with torch.device("meta"):
             model = Qwen3Model(config)
     finally:
@@ -171,21 +181,26 @@ def load_flux3_text_encoder(path: str | Path, quant_method: str | None = None) -
     model.norm = nn.Identity()
 
     if quant_method is None:
-        _load_fp16_weights(model, model_dir)
+        _load_weights(model, model_dir)
     else:
-        quantized_state_path = model_dir / f"{quant_method_key}_quant.safetensors"
+        quantized_state_path = model_dir / f"{quant_method_key}.safetensors"
         if not quantized_state_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {quantized_state_path}. Run the text encoder quantizer first."
             )
         print(f"    using saved quantized checkpoint: {quantized_state_path.name}")
         checkpoint_keys = _list_checkpoint_keys(quantized_state_path)
+        _wrap_quantized_embedding(model, checkpoint_keys)
         replace_targeted_linear_modules(
             model, method=rank_1_method, target_linear_names=rank_1_linear,
             quantize_weights=False, checkpoint_keys=checkpoint_keys,
         )
         replace_targeted_linear_modules(
             model, method=rank_2_method, target_linear_names=rank_2_linear,
+            quantize_weights=False, checkpoint_keys=checkpoint_keys,
+        )
+        replace_targeted_linear_modules(
+            model, method=rank_3_method, target_linear_names=rank_3_linear,
             quantize_weights=False, checkpoint_keys=checkpoint_keys,
         )
         load_local_single_checkpoint(model, quantized_state_path, key_transform=_strip_language_prefix)

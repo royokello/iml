@@ -9,7 +9,7 @@ from pathlib import Path
 from safetensors import safe_open
 from safetensors.torch import save_file
 
-from flux3.config import resolve_model_root
+from flux3.config import resolve_component_dir, resolve_model_root
 from flux3.denoiser.targets import _build_flux3_denoiser_target_tensors
 from utils.quant.model import quantize_model_tensors
 from utils.quant.targets import build_mixed_target_config
@@ -18,14 +18,36 @@ _SHARD_PATTERN = "diffusion_pytorch_model-*.safetensors"
 
 
 def _quantize_denoiser(
-    root: str | Path,
+    root: str | Path | None,
     input_dir: str | Path | None,
     *,
     method: str,
     variant: str,
+    output: str | Path | None = None,
 ) -> Path:
-    output_dir = resolve_model_root(root) / "transformer" / variant
-    checkpoint_dir = Path(input_dir).expanduser() if input_dir is not None else output_dir
+    """Quantize the Flux 3 denoiser and save one mixed-precision file.
+
+    Args:
+        root: The project root, or None when `output` is given.
+        input_dir: The folder that holds the shard files. Defaults to the
+            variant folder under `root`.
+        method: The quantization method.
+        variant: The checkpoint variant, `base` or `distill`.
+        output: The destination folder. It replaces the project hierarchy, so
+            the file goes to `<output>/<variant>`.
+
+    Returns:
+        The path of the quantized file.
+
+    Raises:
+        FileNotFoundError: If the source folder or the shard files are missing.
+        ValueError: If both `root` and `output` are None, or if `--output` is
+            given without an input folder and without a root to default to.
+    """
+    default_input_dir = None if root is None else resolve_model_root(root) / "transformer" / variant
+    checkpoint_dir = Path(input_dir).expanduser() if input_dir is not None else default_input_dir
+    if checkpoint_dir is None:
+        raise ValueError("An input folder is required when an output folder replaces the root.")
     if not checkpoint_dir.is_dir():
         raise FileNotFoundError(f"Transformer checkpoint directory not found: {checkpoint_dir}")
 
@@ -33,9 +55,12 @@ def _quantize_denoiser(
     if not checkpoint_files:
         raise FileNotFoundError(f"No files match {_SHARD_PATTERN} in {checkpoint_dir}")
 
+    output_dir = resolve_component_dir(root, output, "transformer", variant)
+
     print(
         "Quantize denoiser args:\n"
         f"  root={root}\n"
+        f"  output={output}\n"
         f"  input={checkpoint_dir}\n"
         f"  method={method}\n"
         f"  variant={variant}"
@@ -60,7 +85,7 @@ def _quantize_denoiser(
         print(f" * {target_method}: {len(target_names)} tensors")
 
     quant_name = method.replace("-", "_")
-    output_path = output_dir / f"{quant_name}_quant.safetensors"
+    output_path = output_dir / f"{quant_name}.safetensors"
 
     print(f"Applying {method} mixed-precision quantization for Flux3 denoiser ({variant}) ...")
     quantize_start = time.perf_counter()
@@ -90,8 +115,16 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Quantize and save the Flux3 denoiser.")
     parser.add_argument(
         "--root",
-        required=True,
-        help="Root folder. The output goes to <root>/flux3/model/transformer/<variant>/. The folder is created if missing.",
+        default=None,
+        help=(
+            "Root folder. The output goes to <root>/flux3/model/transformer/<variant>/. "
+            "Ignored when --output is given."
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Exact destination folder. It overrides --root and the file goes to <output>/<variant>/.",
     )
     parser.add_argument(
         "--variant",
@@ -107,14 +140,26 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--input",
         default=None,
-        help="Source shard folder. Default: <root>/flux3/model/transformer/<variant>.",
+        help=(
+            "Source shard folder. Default: <root>/flux3/model/transformer/<variant>. "
+            "Required when --root is not given."
+        ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.root is None and args.output is None:
+        parser.error("one of --root or --output is required")
+    return args
 
 
 def main() -> None:
     args = parse_args()
-    output_path = _quantize_denoiser(args.root, args.input, method=args.method, variant=args.variant)
+    output_path = _quantize_denoiser(
+        args.root,
+        args.input,
+        method=args.method,
+        variant=args.variant,
+        output=args.output,
+    )
     print(f"Saved quantized denoiser to {output_path}")
 
 

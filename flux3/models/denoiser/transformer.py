@@ -17,7 +17,7 @@ from diffusers.utils import apply_lora_scale
 from flux2.models.denoiser.embeddings.positional import Flux2PosEmbed
 
 from .modulation import Flux3AdaLayerNorm, Flux3Modulation
-from .precision import linear_fp32, timestep_embedding_fp32
+from .precision import COMPUTE_DTYPE, linear_fp32, timestep_embedding_fp32
 from .mode_block import Flux3ModeTransformerBlock
 from .single_block import Flux3SingleTransformerBlock
 
@@ -222,7 +222,10 @@ class Flux3Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, FromOri
             image_cond_ids = image_cond_ids[0]
 
         batch_size, image_seq_len = hidden_states.shape[:2]
-        dtype = hidden_states.dtype
+        # The block activations run at one fixed dtype, whatever the caller
+        # passes. The caller tokens only reach the fp32 input projections, so
+        # their dtype does not change the result.
+        dtype = COMPUTE_DTYPE
 
         # 1. Timestep embeddings. The image tokens use `timestep`. The text and
         #    reference tokens use 0.
@@ -242,8 +245,8 @@ class Flux3Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, FromOri
         txt_temb_act = zero_temb_act.expand(batch_size, encoder_hidden_states.shape[1], -1)
         txt_early_mod = self.early_stream_modulations["txt"](txt_temb_act)
         txt_single_mod = self.single_stream_modulations["txt"](txt_temb_act)
-        # The text stream runs in fp32. The Qwen hidden states hold large outliers, and the
-        # fp16 sum over 20480 channels overflows. The blocks keep this stream in fp32.
+        # The text stream runs in fp32. The Qwen hidden states hold large outliers, and a
+        # low-precision sum over 20480 channels loses accuracy. The blocks keep this stream in fp32.
         encoder_hidden_states = linear_fp32(self.context_embedder, encoder_hidden_states)
         txt_rotary_emb = self.pos_embed(txt_ids)
 

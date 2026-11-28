@@ -7,17 +7,20 @@ _BLOCK_COUNTS = {
     "single_transformer_blocks": 28,
 }
 
-_HIGH_SUFFIXES = (
+# Every block of every mode uses the same split: the residual writes get the
+# top rank, the attention and FFN inputs the middle, and `to_k` the bottom.
+_RANK_1_SUFFIXES = (
     "attn.to_v.weight",
-    "attn.to_out.0.weight",
     "ff.linear_out.weight",
 )
 
-_LOW_SUFFIXES = (
+_RANK_2_SUFFIXES = (
     "attn.to_q.weight",
-    "attn.to_k.weight",
+    "attn.to_out.0.weight",
     "ff.linear_in.weight",
 )
+
+_RANK_3_SUFFIXES = ("attn.to_k.weight",)
 
 _BF16_SUFFIXES = (
     "attn.norm_q.weight",
@@ -37,9 +40,6 @@ _GLOBAL_BF16 = (
     "target_timestep_embedder.linear_2.weight",
     "norm_out.linear.weight",
     "proj_out.weight",
-)
-
-_GLOBAL_FP16 = (
     "early_stream_modulations.image.linear.weight",
     "early_stream_modulations.image_cond.linear.weight",
     "early_stream_modulations.txt.linear.weight",
@@ -52,21 +52,22 @@ _GLOBAL_FP16 = (
 def _build_flux3_denoiser_target_tensors() -> dict[str, list[str]]:
     rank_1: list[str] = []
     rank_2: list[str] = []
+    rank_3: list[str] = []
     bf16: list[str] = []
-    fp16: list[str] = []
 
     for group, count in _BLOCK_COUNTS.items():
         for block_idx in range(count):
             prefix = f"{group}.{block_idx}."
-            for suffix in _HIGH_SUFFIXES:
+            for suffix in _RANK_1_SUFFIXES:
                 rank_1.append(prefix + suffix)
-            for suffix in _LOW_SUFFIXES:
+            for suffix in _RANK_2_SUFFIXES:
                 rank_2.append(prefix + suffix)
+            for suffix in _RANK_3_SUFFIXES:
+                rank_3.append(prefix + suffix)
             for suffix in _BF16_SUFFIXES:
                 bf16.append(prefix + suffix)
 
-    rank_2.extend(_GLOBAL_LOW)
+    rank_3.extend(_GLOBAL_LOW)
     bf16.extend(_GLOBAL_BF16)
-    fp16.extend(_GLOBAL_FP16)
 
-    return {"rank_1": rank_1, "rank_2": rank_2, "bf16": bf16, "fp16": fp16}
+    return {"rank_1": rank_1, "rank_2": rank_2, "rank_3": rank_3, "bf16": bf16}

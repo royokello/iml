@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from flux3.models.denoiser.precision import linear_fp32
 
@@ -19,7 +20,11 @@ class Flux3Modulation(nn.Module):
         self.linear = nn.Linear(dim, dim * 3, bias=bias)
 
     def forward(self, temb: torch.Tensor) -> torch.Tensor:
-        return self.linear(temb)
+        # The weight is kept at the source dtype and cast here, so a change of
+        # compute dtype does not need a new checkpoint.
+        weight = self.linear.weight.to(dtype=temb.dtype)
+        bias = None if self.linear.bias is None else self.linear.bias.to(dtype=temb.dtype)
+        return F.linear(temb, weight, bias)
 
 
 class Flux3AdaLayerNorm(nn.Module):

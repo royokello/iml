@@ -6,6 +6,16 @@ import torch.nn.functional as F
 
 from flux2.lora.model import TrainableLoraLinear
 
+# The dtype of the activations inside a block. The matmuls run in this dtype,
+# and the quantized weights dequantize into it.
+#
+# fp16 rather than bf16: on a pre-Ampere card the fp16 matmul is faster, the
+# dequant kernels already return fp16 so no weight conversion is needed, and
+# fp16 keeps 11 mantissa bits against bf16's 8. The smaller exponent range is
+# safe because every block normalizes its input before the first matmul, and
+# the residual stream stays in fp32.
+COMPUTE_DTYPE = torch.float16
+
 
 def linear_fp32(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """Apply a linear layer in fp32.
@@ -15,7 +25,7 @@ def linear_fp32(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     `nn.Linear`, `QuantizedLinear`, and `TrainableLoraLinear`.
 
     Args:
-        layer: The linear layer. Its weight can be fp16 or quantized.
+        layer: The linear layer. Its weight can be bf16 or quantized.
         x: The input. It is cast to fp32.
 
     Returns:
@@ -35,7 +45,7 @@ def linear_fp32(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
 def rms_norm_fp32(norm: nn.RMSNorm, x: torch.Tensor) -> torch.Tensor:
     """Apply an RMSNorm in fp32.
 
-    The weight can be bf16 or fp16. It is cast to fp32 for this call.
+    The weight can be bf16 or quantized. It is cast to fp32 for this call.
 
     Args:
         norm: The RMSNorm layer.
@@ -68,7 +78,7 @@ def feed_forward_fp32_out(ff: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
     Args:
         ff: The `Flux2FeedForward` block.
-        x: The input in fp16.
+        x: The input in the compute dtype.
 
     Returns:
         The fp32 output.

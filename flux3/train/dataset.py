@@ -112,7 +112,7 @@ class _VaeHolder:
             from flux3.gen import _load_vae
 
             start = time.perf_counter()
-            self._vae = _load_vae(self._vae_path).to("cuda", dtype=torch.float16)
+            self._vae = _load_vae(self._vae_path).to("cuda")
             print(f"VAE loaded in {time.perf_counter() - start:.3f}s")
         return self._vae
 
@@ -153,7 +153,7 @@ def _load_tokens(
     with Image.open(image_path) as image:
         resized = resize_reference(image.convert("RGB"), short_side)
     tokens, height, width = encode_image_latent(vae_holder.get(), resized, torch.device("cuda"))
-    tokens = tokens.to("cpu", torch.float16).contiguous()
+    tokens = tokens.to("cpu", torch.bfloat16).contiguous()
     if write_cache:
         save_file({"latent": _tokens_to_cache(tokens, height, width)}, str(cache_path))
     print(f"   * {label} ({image_path.name}) encoded in {time.perf_counter() - start:.3f}s at {resized.size}")
@@ -228,7 +228,7 @@ class Flux3Dataset:
 
         Args:
             model_root: The `<root>/flux3/model` folder.
-            text_quant_method: The text encoder quantization, or None for fp16.
+            text_quant_method: The text encoder quantization, or None for unquantized weights.
             dataset_dirpath: The folder with the target images.
             trigger_str: The prompt of a sample without a caption.
             target_resolution: The short side of the targets in pixels.
@@ -351,7 +351,7 @@ class Flux3Dataset:
 
             def encode(prompt: str) -> tuple[torch.Tensor, torch.Tensor]:
                 embeds, _ = encode_prompt(tokenizer, text_encoder, prompt, device=device, max_length=max_length)
-                embed = embeds.squeeze(0).to("cpu", torch.float16).contiguous()
+                embed = embeds.squeeze(0).to("cpu", torch.bfloat16).contiguous()
                 return embed, prepare_text_ids(embed.shape[0])
 
             if trigger_embedding is None:
