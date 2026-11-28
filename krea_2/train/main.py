@@ -24,7 +24,8 @@ from flux2.lora.loader import load_checkpoint as load_lora_checkpoint
 from flux2.lora.model import build_lora_state_dict, inject_trainable_lora_modules
 from flux2.train.fork import DEFAULT_MAX_GRAD_NORM, STEP_CSV_HEADER, Step
 from flux2.train.main import _ensure_grad_norm_column, _parse_ma_windows, _plot_loss, _truncate_logs_to_step
-from krea_2.config import TEXT_MAX_LENGTH, calculate_shift, resolve_model_root
+from krea_2.config import TEXT_MAX_LENGTH, resolve_model_root
+from krea_2.inputs import calculate_shift
 from krea_2.denoiser.loader import load_krea2_denoiser
 from krea_2.lora.config import KREA2_LORA_ALPHA, KREA2_LORA_RANK, KREA2_LORA_TARGETS
 from krea_2.train.dataset import DEFAULT_TARGET_RESOLUTION, Krea2Dataset

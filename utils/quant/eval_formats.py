@@ -11,7 +11,7 @@ from typing import Iterator
 import torch
 import torch.nn.functional as F
 
-from flux2.denoiser.quant import _build_target_tensors
+from flux2.denoiser.targets import _build_flux2_denoiser_target_tensors
 from utils.loaders.single import safe_load_file as load_safetensors_file
 
 BLOCK_SIZES = (16, 32, 64, 128, 256)
@@ -37,7 +37,11 @@ TEXT_ENCODER_LINEAR_NAMES = (
     "lm_head",
 )
 
-DENOISER_LINEAR_NAMES = tuple(tensor.removesuffix(".weight") for tensor in _build_target_tensors("4b"))
+DENOISER_LINEAR_NAMES = tuple(
+    tensor.removesuffix(".weight")
+    for tensors in _build_flux2_denoiser_target_tensors("4b").values()
+    for tensor in tensors
+)
 INCLUDED_LINEAR_NAMES = DENOISER_LINEAR_NAMES + TEXT_ENCODER_LINEAR_NAMES
 
 
