@@ -19,30 +19,15 @@ from flux2.train.main import _ensure_grad_norm_column, _parse_ma_windows, _plot_
 from flux3.config import SCHEDULER_SHIFT, resolve_model_root
 from flux3.denoiser.loader import load_flux3_denoiser
 from flux3.lora.config import FLUX3_LORA_ALPHA, FLUX3_LORA_RANK, FLUX3_LORA_TARGETS
+from flux3.models.denoiser.precision import COMPUTE_DTYPE
 from flux3.train.dataset import Flux3Dataset
+from utils.format import format_duration
 from utils.quant.streaming import move_unstreamed_modules_to
+from utils.thermal import ThermalGovernor
 
 LOSS_LOG_FLUSH_STEPS = 8
 ETA_WINDOW_STEPS = 32
 MODEL_METADATA_NAME = "flux 3 klein"
-
-
-def format_duration(seconds: float) -> str:
-    """Format a duration as `H:MM:SS`, or `D:HH:MM:SS` from 24 hours.
-
-    Args:
-        seconds: The duration in seconds.
-
-    Returns:
-        The formatted duration.
-    """
-    total = int(round(seconds))
-    days, rest = divmod(total, 86400)
-    hours, rest = divmod(rest, 3600)
-    minutes, secs = divmod(rest, 60)
-    if days:
-        return f"{days}:{hours:02d}:{minutes:02d}:{secs:02d}"
-    return f"{hours}:{minutes:02d}:{secs:02d}"
 
 
 def sample_sigma(uniform: torch.Tensor) -> torch.Tensor:
@@ -90,6 +75,8 @@ def main(
     max_grad_norm: float = DEFAULT_MAX_GRAD_NORM,
     shuffle: bool = False,
     stream_denoiser: bool = False,
+    max_temp_c: int | None = None,
+    temp_poll_s: float = 4.0,
 ) -> None:
     print("Training Started ...")
     print(f"  * seed: {seed}")
@@ -99,6 +86,15 @@ def main(
     torch.cuda.manual_seed_all(seed)
     pending_loss_logs: list[tuple[int, int, int, str, float, torch.Tensor, torch.Tensor]] = []
     recent_step_durations: deque[float] = deque(maxlen=ETA_WINDOW_STEPS)
+
+    governor = (
+        ThermalGovernor(limit_c=max_temp_c, poll_s=temp_poll_s) if max_temp_c is not None else None
+    )
+    if governor is not None:
+        print(
+            f"  * thermal guard: cooldown above {governor.limit_c}C, "
+            f"poll {governor.poll_s:.1f}s"
+        )
 
     current_step = 0
     current_epoch = 1
@@ -169,7 +165,12 @@ def main(
 
     # LOAD TRANSFORMER
     denoiser_load_start = time.perf_counter()
-    transformer = load_flux3_denoiser(model_root / "transformer", denoiser_quant, "base")
+    transformer = load_flux3_denoiser(
+        model_root / "transformer",
+        denoiser_quant,
+        "base",
+        stream_denoiser=stream_denoiser,
+    )
     for parameter in transformer.parameters():
         parameter.requires_grad = False
     lora_module_names = inject_trainable_lora_modules(
@@ -308,7 +309,7 @@ def main(
             text_embedding = dataset.text_embeddings[sample_index]
             if text_embedding is None:
                 text_embedding = dataset.trigger_embedding
-            prompt_embeds = text_embedding[0].unsqueeze(0).to("cuda", torch.float16)
+            prompt_embeds = text_embedding[0].unsqueeze(0).to("cuda", torch.bfloat16)
             text_ids = text_embedding[1].to("cuda")
 
             target_tokens, target_ids = dataset.target_latents[sample_index]
@@ -319,7 +320,7 @@ def main(
             cond_ids = None
             ref_latents = dataset.ref_latents[sample_index]
             if ref_latents is not None:
-                cond = ref_latents[0].unsqueeze(0).to("cuda", torch.float16)
+                cond = ref_latents[0].unsqueeze(0).to("cuda", COMPUTE_DTYPE)
                 cond_ids = ref_latents[1].to("cuda")
 
             noise = torch.randn_like(x0)
@@ -331,7 +332,7 @@ def main(
             forward_start = time.perf_counter()
             load_duration = forward_start - sample_start
             prediction = transformer(
-                noisy.to(torch.float16),
+                noisy.to(COMPUTE_DTYPE),
                 encoder_hidden_states=prompt_embeds,
                 timestep=sigma,
                 img_ids=img_ids,
@@ -356,8 +357,14 @@ def main(
             optimizer.step()
             sample_total_duration = time.perf_counter() - sample_start
 
+            cooldown_duration = 0.0
+            if governor is not None:
+                cooldown_duration = governor.cool_if_hot(sample_total_duration)
+                if cooldown_duration:
+                    print(f"      thermal: {governor.describe()}, cooled {cooldown_duration:.0f}s")
+
             current_step += 1
-            recent_step_durations.append(sample_total_duration)
+            recent_step_durations.append(sample_total_duration + cooldown_duration)
             eta_seconds = sum(recent_step_durations) / len(recent_step_durations) * (steps - current_step)
 
             pending_loss_logs.append((
@@ -425,8 +432,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--steps", type=int, default=1024)
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--text-quant", default="q8-mini", help='Text encoder quantization. "fp16" loads fp16.')
-    parser.add_argument("--denoiser-quant", default="q4-mini", help='Denoiser quantization. "fp16" loads fp16.')
+    parser.add_argument("--text-quant", default="q8-mini", help='Text encoder quantization. "bf16" loads the unquantized weights.')
+    parser.add_argument("--denoiser-quant", default="q4-mini", help='Denoiser quantization. "bf16" loads the unquantized weights.')
     parser.add_argument(
         "--stream-denoiser",
         dest="stream_denoiser",
@@ -479,6 +486,24 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-length", type=int, default=512, help="Maximum text tokens (default: 512)")
     parser.add_argument(
+        "--max-temp",
+        dest="max_temp_c",
+        type=int,
+        default=None,
+        help=(
+            "Cooldown guard in Celsius. After a step at or above this temperature, "
+            "sleep until the card has shed as much heat as the previous burst added. "
+            "Off by default."
+        ),
+    )
+    parser.add_argument(
+        "--temp-poll",
+        dest="temp_poll_s",
+        type=float,
+        default=4.0,
+        help="Seconds between temperature reads while cooling (default: 4)",
+    )
+    parser.add_argument(
         "--max-grad-norm",
         type=float,
         default=DEFAULT_MAX_GRAD_NORM,
@@ -507,8 +532,8 @@ if __name__ == "__main__":
         project_dir=args.project,
         checkpoint_metadata=checkpoint_metadata,
         model_root=resolve_model_root(args.root),
-        text_quant=None if args.text_quant == "fp16" else args.text_quant,
-        denoiser_quant=None if args.denoiser_quant == "fp16" else args.denoiser_quant,
+        text_quant=None if args.text_quant in {"fp16", "bf16"} else args.text_quant,
+        denoiser_quant=None if args.denoiser_quant in {"fp16", "bf16"} else args.denoiser_quant,
         trigger=args.trigger,
         steps=args.steps,
         resume=args.resume,
@@ -529,6 +554,8 @@ if __name__ == "__main__":
         max_grad_norm=args.max_grad_norm,
         shuffle=args.shuffle,
         stream_denoiser=args.stream_denoiser,
+        max_temp_c=args.max_temp_c,
+        temp_poll_s=args.temp_poll_s,
     )
 
     print(f"  * training done in {time.perf_counter() - training_start:.3f}s")

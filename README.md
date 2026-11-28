@@ -440,8 +440,8 @@ The unified `flux2` package provides the version-aware entrypoints for generatio
   - Uses `--text-quant-method` and `--denoiser-quant-method` to choose `fp16`, `q8`, `q6`, `q5`, `q4`, `q3`, or `q2`
   - Passing `--text-quant-method fp16` or `--denoiser-quant-method fp16` keeps the original fp16 checkpoint weights
   - Saved quantized checkpoints are loaded automatically when present:
-    - text encoder: `<root>/<model>/model/text_encoder/q8_quant.safetensors`, `q6_quant.safetensors`, `q5_quant.safetensors`, `q4_quant.safetensors`, `q3_quant.safetensors`, or `q2_quant.safetensors`
-    - denoiser: `<root>/<model>/model/transformer/<variant>/q8_quant.safetensors`, `q6_quant.safetensors`, `q5_quant.safetensors`, `q4_quant.safetensors`, `q3_quant.safetensors`, or `q2_quant.safetensors`
+    - text encoder: `<root>/<model>/model/text_encoder/q8.safetensors`, `q6.safetensors`, `q5.safetensors`, `q4.safetensors`, `q3.safetensors`, or `q2.safetensors`
+    - denoiser: `<root>/<model>/model/transformer/<variant>/q8.safetensors`, `q6.safetensors`, `q5.safetensors`, `q4.safetensors`, `q3.safetensors`, or `q2.safetensors`
   - Supports merging one or more LoRA checkpoints at load time with `--loras "path1:1.0,path2:0.7"`
 - Examples
   - Prompt-only distilled generation:
@@ -573,7 +573,7 @@ The unified `flux2` package provides the version-aware entrypoints for generatio
   - Uses `model-00001-of-00004.safetensors` through `model-00004-of-00004.safetensors` for `9b`
   - `--input` must point directly at the source `text_encoder` model directory
   - Builds the target tensor list from the shared Qwen linear suffixes and the version layer count
-  - Saves `<iml_root>/<model>/model/text_encoder/<method>_quant.safetensors`, creating that output directory if needed
+  - Saves `<iml_root>/<model>/model/text_encoder/<method>.safetensors`, creating that output directory if needed
 - Examples
   - `python -m flux2.text_encoder.quant --root "/iml_root" --version 4b --input "/models/flux2_4b/text_encoder" --method q8-mini`
 - Useful args
@@ -590,7 +590,7 @@ The unified `flux2` package provides the version-aware entrypoints for generatio
   - `--input` is required; point directly at a source transformer checkpoint directory
   - Quantizes `5` double blocks and `20` single blocks for `4b`
   - Quantizes `8` double blocks and `24` single blocks for `9b`
-  - Saves `<root>/<model>/model/transformer/<variant>/<method>_quant.safetensors`, creating that output directory if needed
+  - Saves `<root>/<model>/model/transformer/<variant>/<method>.safetensors`, creating that output directory if needed
 - Examples
   - `python -m flux2.denoiser.quant --root "/iml_root" --version 4b --variant base --method q6-mini`
 - Useful args
@@ -660,7 +660,7 @@ The `flux3` package runs the Flux 3 Klein base and distill models. The model fol
   vae/
 ```
 
-The quant CLIs write only the quant file. They create the missing folders in `<root>/flux3/model`. The copy modules below put the config, tokenizer, and VAE files there. A loader never quantizes on the fly. It raises `FileNotFoundError` when the `<method>_quant.safetensors` file is missing.
+The quant CLIs write only the quant file. They create the missing folders in `<root>/flux3/model`. The copy modules below put the config, tokenizer, and VAE files there. A loader never quantizes on the fly. It raises `FileNotFoundError` when the `<method>.safetensors` file is missing.
 
 #### `flux3.text_encoder.copy_files`, `flux3.denoiser.copy_files`, `flux3.vae.copy_files`
 - Features
@@ -681,12 +681,20 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
 #### `flux3.denoiser.quant`
 - Features
   - Quantizes the Flux 3 denoiser for the `base` or `distill` variant
+  - Splits the linears into three ranks, most precise first. Every block of every mode gets the same split: `mode_blocks.image`, `mode_blocks.image_cond`, `txt_mode_blocks`, and `single_transformer_blocks`
+    - `rank_1`: `attn.to_v` and `ff.linear_out`
+    - `rank_2`: `attn.to_q`, `attn.to_out.0`, and `ff.linear_in`
+    - `rank_3`: `attn.to_k`, plus `context_embedder`
+    - `-max` raises `rank_1` one rung, keeps `rank_2` at the base, and drops `rank_3` one rung. For example, `q6-max` writes q8/q6/q5
+  - Keeps the QK norms, the embedders, `norm_out`, `proj_out`, and the stream modulation linears at bf16. The denoiser casts them to fp32 or to the compute dtype at use, so the file stays at the source dtype
   - `--input` is optional; it defaults to `<root>/flux3/model/transformer/<variant>`
-  - Saves `<root>/flux3/model/transformer/<variant>/<method>_quant.safetensors`
+  - Saves `<root>/flux3/model/transformer/<variant>/<method>.safetensors`
+  - `--output` replaces the project hierarchy and saves `<output>/<variant>/<method>.safetensors`, so any folder can hold the quant file. Give `--input` with it, because there is no root to default to
 - Examples
   - `python -m flux3.denoiser.quant --root "/iml_root" --input "/models/Flux 3 Image Klein/transformer/distill" --variant distill --method q6-mini`
+  - `python -m flux3.denoiser.quant --output "/quant_out/flux3" --input "/models/Flux 3 Image Klein/transformer/distill" --variant distill --method q6-max`
 - Useful args
-  - `--root`
+  - `--root`, or `--output` (give exactly one)
   - `--input`
   - `--variant`
   - `--method`
@@ -695,8 +703,10 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
 - Features
   - Quantizes the Flux 3 text encoder (Qwen3-VL-4B language model, layers 0 to 32)
   - Skips the visual tower, layers 33 to 35, and the final norm
+  - Splits the language linears into three ranks: `v_proj` and `down_proj` first, `q_proj`, `k_proj`, `gate_proj`, and `up_proj` second, `o_proj` third
+  - Keeps the embed tokens at q8 in every preset, and the per-layer attention and layer norms at bf16
   - `--input` is optional; it defaults to `<root>/flux3/model/text_encoder`
-  - Saves `<root>/flux3/model/text_encoder/<method>_quant.safetensors`
+  - Saves `<root>/flux3/model/text_encoder/<method>.safetensors`
 - Examples
   - `python -m flux3.text_encoder.quant --root "/iml_root" --input "/models/Flux 3 Image Klein/text_encoder" --method q8-mini`
 - Useful args
@@ -710,17 +720,26 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - CUDA-only runtime; exits if CUDA is unavailable
   - Distill is the default: `16` steps, no guidance
   - `--base` uses the base model: `50` steps, CFG `3.5`, and a negative prompt
+  - `--prompt` or `--prompt-file` sets the text. The file is a UTF-8 text file for long prompts and overrides `--prompt`
   - `--images "a.png, b.png"` adds reference images. Their short side is resized to `--ref-size`
-  - `--text-quant-method` and `--denoiser-quant-method` pick a saved quant file. `fp16` loads the fp16 weights
+  - `--text-quant-method` and `--denoiser-quant-method` pick a saved quant file. `bf16` reads the unquantized bf16 weights
+  - `--denoiser-dir` reads the denoiser quant files from `<dir>/<variant>` instead of `<root>/flux3/model/transformer/<variant>`. `config.json` stays in the model tree
   - `--stream-denoiser` streams the quantized weights from pinned host memory, one layer at a time
+  - `--vae-tiling` decodes the VAE in overlapping 512 px tiles. Lowers the peak VRAM a lot at large output sizes, and avoids the shared-memory spill. Default diffusers tiling uses 1024 px tiles, which still peaks at 5.1 GiB at 864x1280
   - `--loras "path1:1.0,path2:0.7"` applies LoRA checkpoints
+  - `--max-temp` sleeps between denoise steps to hold the GPU under a temperature. The cooldown depth is the measured rise of the previous burst, so it adapts to the machine. `flux3.sample` uses the same guard
+  - The denoiser runs its block activations in fp16. The residual streams, the text stream, the norms, the modulation linears, `context_embedder`, and the output projection stay in fp32
+  - The VAE runs in fp32, the dtype of the shipped file, for both encode and decode. Nothing in `AutoencoderKLFlux2` is listed in `_keep_in_fp32_modules`, so no cast is required by diffusers
 - Examples
   - `python -m flux3.gen --root "/iml_root" --prompt "a cat holding a sign that says hello world"`
+  - `python -m flux3.gen --root "/iml_root" --prompt-file "/data/prompts/ballet.txt" --width 864 --height 1280`
   - `python -m flux3.gen --root "/iml_root" --base --steps 30 --negative-prompt "blurry"`
   - `python -m flux3.gen --root "/iml_root" --images "/data/ref.png" --prompt "same character, new pose"`
+  - `python -m flux3.gen --root "/iml_root" --denoiser-dir "/quant_out/flux3" --denoiser-quant-method q6-max --prompt "a cat"`
 - Useful args
   - `--root`
   - `--prompt`
+  - `--prompt-file`
   - `--images`
   - `--width`, `--height`
   - `--steps`
@@ -731,9 +750,12 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--ref-size`
   - `--text-quant-method`
   - `--denoiser-quant-method`
+  - `--denoiser-dir`
   - `--loras`
   - `--max-length`
   - `--stream-denoiser`
+  - `--vae-tiling`
+  - `--max-temp` Celsius (default: off), `--temp-poll` seconds (default: `4`)
 
 #### `flux3.train.main`
 - Features
@@ -747,9 +769,11 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - Writes LoRA checkpoints to `<project>/models/<step>.safetensors`, the step log to `<project>/models/steps.csv`, and the loss plot to `<project>/models/loss.png`
   - Delete `<project>/models/stop.txt` to stop cleanly after the current step
   - `--cache-images` and `--cache-text` read and write caches next to the images. The cache names carry a `flux3` tag, so Flux 2 caches stay untouched
-  - `--text-quant` and `--denoiser-quant` pick a saved quant file. `fp16` loads the fp16 weights
+  - `--text-quant` and `--denoiser-quant` pick a saved quant file. `bf16` reads the unquantized bf16 weights
   - `--stream-denoiser` keeps the quantized weights in pinned host memory and copies each layer onto the GPU for its own multiply. It leaves gradient checkpointing on
+  - `--max-temp` sleeps between steps to hold the GPU under a temperature. The cooldown depth is the measured rise of the previous burst, so it adapts to the machine
   - The checkpoints load with `flux3.gen --loras`
+  - Runs the same fp16 block activations and fp32 residual streams as `flux3.gen`, so a LoRA trains and renders on the same path
 - Examples
   - `python -m flux3.train.main --root "/iml_root" --project "/data/flux3_dataset" --trigger "TOK"`
   - `python -m flux3.train.main --root "/iml_root" --project "/data/flux3_dataset" --trigger "TOK" --resume --steps 2048`
@@ -772,12 +796,13 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--moving-averages` (default: the sample count and the checkpoint interval)
   - `--checkpoint-steps` (default: `256`)
   - `--max-length` (default: `512`)
+  - `--max-temp` Celsius (default: off), `--temp-poll` seconds (default: `4`)
 
 #### `flux3.sample`
 - Features
   - Renders sample images for the LoRA step checkpoints that `flux3.train.main` saves. CUDA-only
   - Scans `<project>/models` for numeric `<step>.safetensors` files and writes images to `<project>/samples`
-  - `--start` skips earlier steps
+  - `--start` skips earlier steps. `--end` stops after the given step, inclusive
   - Skips a sample whose output file already exists. Two samples with the same name in one run get the suffix `_2`, `_3`
   - Dataset-backed mode uses the captions in `<project>/images`. A sample without a caption needs `--trigger`
   - `--prompt` replaces the captions. Without `--sample-indices`, it renders `--width` x `--height`
@@ -787,6 +812,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--distill` loads the distill denoiser, with no guidance
   - Reads existing latent and text caches from the project. It does not write caches
   - `--stream-denoiser` streams the quantized weights from pinned host memory, one layer at a time
+  - `--max-temp` sleeps between denoise steps to hold the GPU under a temperature. The band carries across checkpoints, so a long render run cools the same way `flux3.train.main` does
 - Examples
   - `python -m flux3.sample --root "/iml_root" --project "/data/flux3_dataset" --denoiser-quant-method q4 --sample-indices "1,2"`
   - `python -m flux3.sample --root "/iml_root" --project "/data/flux3_dataset" --prompt "TOK on a beach" --steps 30`
@@ -798,6 +824,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--target-res`, `--ref-res` (default: `512`, `512`)
   - `--target-upscale`, `--ref-upscale`
   - `--start`
+  - `--end`
   - `--steps` (default: `16`)
   - `--distill`
   - `--guidance-scale`
@@ -808,6 +835,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--denoiser-quant-method` (default: `q6-mini`)
   - `--max-length`
   - `--stream-denoiser`
+  - `--max-temp` Celsius (default: off), `--temp-poll` seconds (default: `4`)
 
 ### Krea 2
 
@@ -817,14 +845,14 @@ The `krea_2` package quantizes and runs the Krea 2 text-to-image model. The mode
 <root>/krea_2/model/
   denoiser/
     config.json
-    turbo/                 <method>_quant.safetensors
-    raw/                   <method>_quant.safetensors
+    turbo/                 <method>.safetensors
+    raw/                   <method>.safetensors
   text_encoder/
     config.json
     tokenizer.json
     tokenizer_config.json
     chat_template.jinja
-    <method>_quant.safetensors
+    <method>.safetensors
   vae/
     config.json
     diffusion_pytorch_model.safetensors
@@ -854,7 +882,7 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
 #### `krea2.denoiser.quant`
 - Features
   - Quantizes the Krea 2 denoiser for the `turbo` or `raw` variant
-  - Saves `<root>/krea_2/model/denoiser/<variant>/<method>_quant.safetensors`
+  - Saves `<root>/krea_2/model/denoiser/<variant>/<method>.safetensors`
   - `--variant` is required, so a raw run cannot overwrite turbo
   - Default method: `q6-mini`
 - Examples
@@ -870,7 +898,7 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
   - Quantizes the Krea 2 text encoder (Qwen3-VL-4B language model, 36 layers)
   - Skips the visual tower
   - Quantizes the embedding table with `q8`, which the loader reads with a row gather
-  - Saves `<root>/krea_2/model/text_encoder/<method>_quant.safetensors`
+  - Saves `<root>/krea_2/model/text_encoder/<method>.safetensors`
   - Default method: `q8-mini`
 - Examples
   - `python -m krea_2.text_encoder.quant --root "/iml_root" --input "/models/Krea 2/text_encoder" --method q8-mini`
@@ -921,8 +949,8 @@ The `qwen_2` package quantizes and runs the Qwen Image 2.1 model. The model fold
   denoiser/
     config.json
     diffusion_pytorch_model.safetensors.index.json
-    turbo/                 <method>_quant.safetensors
-    base/                  <method>_quant.safetensors
+    turbo/                 <method>.safetensors
+    base/                  <method>.safetensors
   text_encoder/
     config.json
     generation_config.json
@@ -930,7 +958,7 @@ The `qwen_2` package quantizes and runs the Qwen Image 2.1 model. The model fold
     tokenizer_config.json
     chat_template.jinja
     processor_config.json
-    <method>_quant.safetensors
+    <method>.safetensors
   vae/
     config.json
     diffusion_pytorch_model.safetensors
@@ -962,7 +990,8 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
 #### `qwen2.denoiser.quant`
 - Features
   - Quantizes the Qwen Image 2.1 denoiser for the `turbo` or `base` variant
-  - Saves `<root>/qwen_2/model/denoiser/<variant>/<method>_quant.safetensors`
+  - Saves `<root>/qwen_2/model/denoiser/<variant>/<method>.safetensors`
+  - `--output` replaces the project hierarchy and saves `<output>/<variant>/<method>.safetensors`, so any folder can hold the quant file
   - `--variant` is required, so a base run cannot overwrite turbo
   - Splits the block tensors into three ranks: `attn.to_q` and `attn.to_out.0` first, `attn.to_v` and the image MLP second, `attn.to_k` third
   - Keeps every global at bf16: `modulation.1`, `norm_out.linear`, `txt_in`, and the timestep embedders
@@ -970,8 +999,10 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - `--denoiser-quant-method fp16`, `bf16`, or `fp32` skips quantization and reads the original shards from the same folder, cast to that dtype
 - Examples
   - `python -m qwen_2.denoiser.quant --root "/iml_root" --input "/models/Qwen Image 2.1/transformer/Turbo" --variant turbo --method q5-mini`
+  - `python -m qwen_2.denoiser.quant --output "/quant_out/qwen2" --input "/models/Qwen Image 2.1/transformer/Turbo" --variant turbo --method q4`
 - Useful args
-  - `--root`
+  - `--root`, or `--output` (give exactly one)
+  - `--output` writes to `<output>/<variant>/`, with no `qwen_2` or model folder under it
   - `--input`
   - `--variant`
   - `--method`
@@ -982,7 +1013,7 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - Quantizes the embedding table with `q8`, which the loader reads with a row gather
   - Splits the language tensors into three ranks: `v_proj` and `down_proj` first, `q_proj`, `k_proj`, `gate_proj`, and `up_proj` second, `o_proj` third
   - Never writes `lm_head`
-  - Saves `<root>/qwen_2/model/text_encoder/<method>_quant.safetensors`
+  - Saves `<root>/qwen_2/model/text_encoder/<method>.safetensors`
   - Default method: `q8-mini`, 7.99 GB. `q6-mini` is slightly larger than the 6.85 GB measured at the old `sym-med-nano`, and is what the 6 GB commands below use; re-measure after re-quantizing
   - `--text-quant-method fp16`, `bf16`, or `fp32` skips quantization and reads `model.safetensors` from the same folder, cast to that dtype
 - Examples
@@ -1013,7 +1044,8 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - `python -m qwen_2.gen --root "/iml_root" --prompt "a red fox in fresh snow" --variant base --guidance-scale 4.0 --negative-prompt "blurry"`
 - Useful args
   - `--root`
-  - `--prompt`
+  - `--prompt`, or `--prompt-file` (give exactly one)
+  - `--prompt-file` reads a UTF-8 file, for prompts that are too long to quote on one command line
   - `--negative-prompt`
   - `--width`, `--height`
   - `--steps`
@@ -1022,6 +1054,7 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - `--variant`
   - `--text-quant-method`
   - `--denoiser-quant-method`
+  - `--denoiser-dir` reads the denoiser quant files from another folder, while `config.json` stays in the model tree
   - `--stream-text-encoder`, `--stream-denoiser`
   - `--no-kv-cache`
   - `--vae-dtype`
@@ -1035,7 +1068,7 @@ The `sdxl` package prepares, quantizes, and runs SDXL checkpoints. The model fol
 ```
 <root>/sdxl/
   base/
-    unet/                config.json, <method>_quant.safetensors
+    unet/                config.json, <method>.safetensors
                          and diffusion_pytorch_model.safetensors with --keep-fp16
     text_encoder/        CLIP-L, fp16
     text_encoder_2/      CLIP-G, fp16
@@ -1044,13 +1077,13 @@ The `sdxl` package prepares, quantizes, and runs SDXL checkpoints. The model fol
   outputs/
 ```
 
-The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<method>_quant.safetensors` file is missing.
+The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<method>.safetensors` file is missing.
 
 #### `sdxl.denoiser.quant`
 - Features
   - Turns one single-file SDXL checkpoint into a complete model folder at `<root>/sdxl/<name>`
   - Converts the UNet, the VAE, both text encoders, both tokenizers, and the Euler A scheduler
-  - Quantizes the UNet in memory during the same pass and writes only `<name>/unet/<method>_quant.safetensors`. The 5.1 GB fp16 UNet file is not written, unless `--keep-fp16` is set
+  - Quantizes the UNet in memory during the same pass and writes only `<name>/unet/<method>.safetensors`. The 5.1 GB fp16 UNet file is not written, unless `--keep-fp16` is set
   - The quantized file holds every UNet tensor, so it is complete on its own
   - `--method` defaults to `q8`
   - Attention and projection weights go to `high`. Feed-forward weights go to `low`. The time and additive embeddings stay fp16
@@ -1071,7 +1104,7 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Generates one image from a prompt and saves it as a PNG in `<root>/sdxl/outputs`
   - `--output` overrides the output folder
   - Defaults: 1024×1024, 28 steps, CFG 5.0, seed 19930625
-  - Reads `<root>/sdxl/<name>/unet/<method>_quant.safetensors`. `--no-quant` reads the fp16 UNet file instead
+  - Reads `<root>/sdxl/<name>/unet/<method>.safetensors`. `--no-quant` reads the fp16 UNet file instead
   - Writes the generation settings into the PNG under the `sdxl` key as JSON
   - Moves the text encoders off the GPU after prompt encoding, then moves the UNet off before VAE decode
   - `--stream-denoiser` keeps the quantized weights in pinned host memory and copies each layer to the GPU for its own multiply. It needs a quantized checkpoint
@@ -1191,7 +1224,7 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Loads `<input>/model.safetensors`
   - Dequantizes F8 scales back to fp32, then re-quantizes target tensors with the chosen method
   - Strips the `language_model.` prefix in the saved output
-  - Saves `<root>/ideogram/text_encoder/<method>_quant.safetensors`
+  - Saves `<root>/ideogram/text_encoder/<method>.safetensors`
 - Examples
   - `python -m ideogram.text_encoder.quant --root "/models" --input "/path/to/f8/text_encoder" --method q8-mini`
 - Useful args
@@ -1203,7 +1236,7 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Cond input: `<input>/transformer/diffusion_pytorch_model.safetensors`
   - Uncond input: `<input>/unconditional_transformer/diffusion_pytorch_model.safetensors`
   - Dequantizes F8 scales back to fp32, then re-quantizes target tensors with the chosen method
-  - Saves `<root>/ideogram/transformer/<variant>/<method>_quant.safetensors`
+  - Saves `<root>/ideogram/transformer/<variant>/<method>.safetensors`
 - Examples
   - `python -m ideogram.denoiser.quant --root "/models" --input "/path/to/f8/root" --variant cond --method q6-mini`
 - Useful args

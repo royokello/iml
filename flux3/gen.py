@@ -10,11 +10,14 @@ import contextlib
 import copy
 import json
 import time
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from flux2.gen import _module_device, _on_device, _parse_loras_arg, _split_image_paths
 from flux3.config import resolve_model_root
+from utils.format import format_duration
+from utils.thermal import ThermalGovernor
 
 if TYPE_CHECKING:
     from diffusers import AutoencoderKLFlux2
@@ -24,12 +27,14 @@ if TYPE_CHECKING:
     from flux2.models.text_encoder.model import Qwen3Model
     from flux3.models.denoiser.transformer import Flux3Transformer2DModel
 
+ETA_WINDOW_STEPS = 32
 DEFAULT_DISTILL_STEPS = 16
 DEFAULT_BASE_STEPS = 50
 DEFAULT_BASE_GUIDANCE_SCALE = 3.5
 DEFAULT_SEED = 19930625
 _LATENT_CHANNELS = 128
 _PATCH_PIXELS = 16
+_VAE_TILE_SIZE = 512
 
 
 def _resolve_settings(
@@ -59,10 +64,43 @@ def _resolve_settings(
 
 
 def _load_vae(vae_path: str | Path):
+    """Load the Flux 3 VAE in the dtype of the shipped file.
+
+    The file is fp32 and the decode keeps it. The precision costs about twice
+    the activation memory of bf16, and the decode is a small part of a run, so
+    fp32 buys safety for little time. On this model nothing is listed as
+    `_keep_in_fp32_modules`, so no cast is required by diffusers either.
+
+    Args:
+        vae_path: The folder that holds `config.json` and the safetensors file.
+
+    Returns:
+        The VAE in eval mode, on the CPU, in fp32.
+    """
     from diffusers import AutoencoderKLFlux2
 
     print("  * loading vae ...")
     return AutoencoderKLFlux2.from_pretrained(str(vae_path), local_files_only=True)
+
+
+def _enable_vae_tiling(vae) -> int:
+    """Turn on tiled decode with a tile size that fits a 6 GB card.
+
+    diffusers defaults to the VAE config's 1024 px tile. At 864x1280 that still
+    peaks at 5.1 GiB, because the biggest tile is 108x128 latent. A 512 px tile
+    decodes 64x64 latent at a time and peaks at 1.65 GiB.
+
+    Args:
+        vae: The Flux 2 VAE.
+
+    Returns:
+        The tile size in pixels.
+    """
+    levels = len(vae.config.block_out_channels) - 1
+    vae.tile_sample_min_size = _VAE_TILE_SIZE
+    vae.tile_latent_min_size = _VAE_TILE_SIZE // (2**levels)
+    vae.enable_tiling()
+    return _VAE_TILE_SIZE
 
 
 def _inject_loras(denoiser, loras: dict[str, float]) -> int:
@@ -126,6 +164,7 @@ def denoise(
     cond_ids=None,
     neg=None,
     guidance_scale: float = 1.0,
+    governor: ThermalGovernor | None = None,
 ):
     """Run the Euler denoise loop of Flux 3 Klein.
 
@@ -149,6 +188,8 @@ def denoise(
         neg: A tuple of the negative embeddings and the negative text ids, or
             None. Pass it to turn on CFG.
         guidance_scale: The CFG scale. Used only when `neg` is not None.
+        governor: An optional `ThermalGovernor`. When given, a step that ends
+            at or above its limit sleeps before the next step starts.
 
     Returns:
         The denoised tokens in fp32 with the shape of `latents`.
@@ -158,17 +199,20 @@ def denoise(
     """
     import torch
 
+    from flux3.models.denoiser.precision import COMPUTE_DTYPE
+
     device = latents.device
     flow_map = bool(denoiser.config.flow_map)
     steps = len(sigmas) - 1
-    embeds = embeds.to(device=device, dtype=torch.float16)
+    embeds = embeds.to(device=device, dtype=torch.bfloat16)
     txt_ids = txt_ids.to(device)
     if neg is not None:
-        neg = (neg[0].to(device=device, dtype=torch.float16), neg[1].to(device))
+        neg = (neg[0].to(device=device, dtype=torch.bfloat16), neg[1].to(device))
+
+    recent_step_durations: deque[float] = deque(maxlen=ETA_WINDOW_STEPS)
 
     with torch.inference_mode():
         for step_index in range(steps):
-            print(f"  * {step_index + 1}/{steps} steps", flush=True)
             step_start = time.perf_counter()
             sigma, sigma_next = sigmas[step_index], sigmas[step_index + 1]
             kwargs = {
@@ -179,17 +223,37 @@ def denoise(
                 "target_timestep": sigma_next.expand(1) if flow_map else None,
                 "return_dict": False,
             }
-            velocity = denoiser(latents.half(), encoder_hidden_states=embeds, txt_ids=txt_ids, **kwargs)[0]
+            velocity = denoiser(
+                latents.to(COMPUTE_DTYPE), encoder_hidden_states=embeds, txt_ids=txt_ids, **kwargs
+            )[0]
             if neg is not None:
-                velocity_uncond = denoiser(latents.half(), encoder_hidden_states=neg[0], txt_ids=neg[1], **kwargs)[0]
+                velocity_uncond = denoiser(
+                    latents.to(COMPUTE_DTYPE), encoder_hidden_states=neg[0], txt_ids=neg[1], **kwargs
+                )[0]
                 velocity = velocity_uncond + guidance_scale * (velocity - velocity_uncond)
             latents = latents + (sigma_next - sigma) * velocity.float()
             if not torch.isfinite(latents).all():
                 raise RuntimeError(
-                    f"Flux 3 denoise produced inf or NaN values in fp16 at step {step_index + 1}/{steps}."
+                    f"Flux 3 denoise produced inf or NaN values in the compute dtype at step "
+                    f"{step_index + 1}/{steps}."
                 )
             torch.cuda.synchronize(device)
-            print(f"    * done in {time.perf_counter() - step_start:.3f}s", flush=True)
+            step_seconds = time.perf_counter() - step_start
+            cooled = 0.0
+            if governor is not None:
+                cooled = governor.cool_if_hot(step_seconds)
+            recent_step_durations.append(step_seconds + cooled)
+            eta_seconds = sum(recent_step_durations) / len(recent_step_durations) * (
+                steps - step_index - 1
+            )
+            thermal_note = ""
+            if cooled:
+                thermal_note = f" (thermal: {governor.describe()}, cooled {cooled:.0f}s)"
+            print(
+                f"  * {step_index + 1}/{steps} steps done in {step_seconds:.3f}s"
+                f"{thermal_note} | eta {format_duration(eta_seconds)}",
+                flush=True,
+            )
     return latents
 
 
@@ -208,9 +272,12 @@ def generate_image(
     ref_size: int = 512,
     text_quant_method: str | None = None,
     denoiser_quant_method: str | None = None,
+    denoiser_dir: str | Path | None = None,
     loras: dict[str, float] | None = None,
     max_length: int = 512,
     stream_denoiser: bool = False,
+    vae_tiling: bool = False,
+    governor: ThermalGovernor | None = None,
     tokenizer: Qwen2TokenizerFast | None = None,
     text_encoder: Qwen3Model | None = None,
     denoiser: Flux3Transformer2DModel | None = None,
@@ -224,7 +291,7 @@ def generate_image(
     The caller keeps passed models in host memory. This function moves each
     passed model to the CUDA device only while the model is in use. It moves
     the model back to its original device afterward. The VAE also casts to
-    float16 while in use and returns to its original dtype. This function
+    bfloat16 while in use and returns to its original dtype. This function
     never deletes a passed model.
 
     Args:
@@ -246,6 +313,11 @@ def generate_image(
             text_encoder is passed.
         denoiser_quant_method: Denoiser quantization. Ignored when denoiser is
             passed.
+        denoiser_dir: The folder that holds the denoiser quant files. The file
+            is read from `<denoiser_dir>/<variant>`, which replaces the default
+            `<root>/flux3/model/transformer/<variant>` search folder. The
+            `config.json` still comes from the model tree. None uses the default
+            folder.
         loras: Map of LoRA checkpoint path to strength. When a denoiser is
             passed, the function deep-copies it in host memory, injects the
             LoRA into the copy, and moves the copy to the CUDA device. The
@@ -257,6 +329,12 @@ def generate_image(
             to a loaded denoiser and to a passed denoiser whose packed weights
             are still on the CPU. A passed denoiser goes back to its original
             device after the call.
+        vae_tiling: Decode the VAE in overlapping 512 px tiles. Lowers the
+            peak VRAM a lot at large output sizes, and is usually faster there
+            because it stops spilling into shared memory.
+        governor: An optional `ThermalGovernor`. When given, a denoise step
+            that ends at or above its limit sleeps before the next step
+            starts.
         tokenizer: Pre-loaded tokenizer. Defaults to None (load from disk).
         text_encoder: Pre-loaded text encoder. Defaults to None (load from
             disk).
@@ -292,6 +370,8 @@ def generate_image(
 
     import torch
     from transformers import Qwen2TokenizerFast
+
+    from flux3.models.denoiser.precision import COMPUTE_DTYPE
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type != "cuda":
@@ -364,13 +444,13 @@ def generate_image(
 
         tokens_list = []
         ids_list = []
-        with _on_device(vae, device, dtype=torch.float16, restore=not owns_vae):
+        with _on_device(vae, device, restore=not owns_vae):
             for index, path in enumerate(reference_paths):
                 reference = resize_reference(Image.open(path).convert("RGB"), ref_size)
                 tokens, ref_h, ref_w = encode_image_latent(vae, reference, device)
                 tokens_list.append(tokens)
                 ids_list.append(prepare_image_ids(ref_h, ref_w, layer=-(1 + index)))
-        cond = torch.cat(tokens_list, dim=0)[None].to(device=device, dtype=torch.float16)
+        cond = torch.cat(tokens_list, dim=0)[None].to(device=device, dtype=COMPUTE_DTYPE)
         cond_ids = torch.cat(ids_list, dim=0).to(device)
         print(f"    reference tokens: {tuple(cond.shape)}")
         print(f"  * done in {time.perf_counter() - image_start:.3f}s")
@@ -395,14 +475,19 @@ def generate_image(
     if denoiser is None:
         print("  * loading transformer ...")
         print(f"    variant: {variant}")
-        print(f"    quantization: {denoiser_quant_method or 'fp16'}")
+        print(f"    quantization: {denoiser_quant_method or 'bf16'}")
+        if denoiser_dir is not None:
+            if denoiser_quant_method is None:
+                print("    denoiser dir: ignored, the unquantized path reads the model tree")
+            else:
+                print(f"    denoiser dir: {Path(denoiser_dir).expanduser().resolve() / variant}")
         print(f"    stream denoiser: {'on' if stream_denoiser else 'off'}")
         torch.cuda.empty_cache()
         transformer = load_flux3_denoiser(
             model_root / "transformer",
             denoiser_quant_method,
             variant,
-            offloading=stream_denoiser,
+            quant_dir=denoiser_dir,
             stream_denoiser=stream_denoiser,
         )
     else:
@@ -452,6 +537,7 @@ def generate_image(
             cond_ids=cond_ids,
             neg=(negative_embeds, negative_txt_ids) if use_cfg else None,
             guidance_scale=cfg,
+            governor=governor,
         )
 
     torch.cuda.synchronize(device)
@@ -461,13 +547,16 @@ def generate_image(
     torch.cuda.empty_cache()
     print(f"  * done in {time.perf_counter() - denoise_start:.3f}s")
     if not torch.isfinite(latents).all():
-        raise RuntimeError("Flux 3 denoise produced inf or NaN values in fp16.")
+        raise RuntimeError("Flux 3 denoise produced inf or NaN values in bf16.")
 
     print("5. VAE")
     vae_start = time.perf_counter()
     if vae is None:
         vae = _load_vae(model_root / "vae")
-    with _on_device(vae, device, dtype=torch.float16, restore=not owns_vae):
+    if vae_tiling:
+        tile = _enable_vae_tiling(vae)
+        print(f"  * tiling: on, {tile}px tiles")
+    with _on_device(vae, device, restore=not owns_vae):
         decoded = decode_tokens(vae, latents, grid_h, grid_w)
         torch.cuda.synchronize(device)
     print(f"  * done in {time.perf_counter() - vae_start:.3f}s")
@@ -482,6 +571,11 @@ def parse_args() -> argparse.Namespace:
         "--prompt",
         default="A cat holding a sign that says hello world",
         help="Prompt text to encode.",
+    )
+    parser.add_argument(
+        "--prompt-file",
+        default=None,
+        help="UTF-8 text file that holds the prompt. Use it for long prompts. Overrides --prompt.",
     )
     parser.add_argument(
         "--images",
@@ -515,12 +609,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--text-quant-method",
         default="q8-mini",
-        help='Text encoder quantization method. "fp16" loads the fp16 weights.',
+        help='Text encoder quantization method. "bf16" loads the unquantized weights.',
     )
     parser.add_argument(
         "--denoiser-quant-method",
         default="q6-mini",
-        help='Denoiser quantization method. "fp16" loads the fp16 weights.',
+        help='Denoiser quantization method. "bf16" loads the unquantized weights.',
+    )
+    parser.add_argument(
+        "--denoiser-dir",
+        default=None,
+        help=(
+            "Folder that holds the denoiser quant files. The file is read from <denoiser-dir>/<variant>, "
+            "which overrides <root>/flux3/model/transformer/<variant>; config.json still comes from the "
+            "model tree."
+        ),
     )
     parser.add_argument(
         "--loras",
@@ -536,6 +639,29 @@ def parse_args() -> argparse.Namespace:
             "for its own multiply."
         ),
     )
+    parser.add_argument(
+        "--vae-tiling",
+        action="store_true",
+        help="Decode the VAE in overlapping 512 px tiles. Lowers the peak VRAM at large output sizes.",
+    )
+    parser.add_argument(
+        "--max-temp",
+        dest="max_temp_c",
+        type=int,
+        default=None,
+        help=(
+            "Cooldown guard in Celsius. After a denoise step at or above this temperature, "
+            "sleep until the card has shed as much heat as the previous burst added. "
+            "Off by default."
+        ),
+    )
+    parser.add_argument(
+        "--temp-poll",
+        dest="temp_poll_s",
+        type=float,
+        default=4.0,
+        help="Seconds between temperature reads while cooling (default: 4)",
+    )
     return parser.parse_args()
 
 
@@ -543,14 +669,28 @@ def main() -> None:
     args = parse_args()
     from PIL.PngImagePlugin import PngInfo
 
+    prompt = args.prompt
+    if args.prompt_file:
+        prompt = Path(args.prompt_file).expanduser().read_text(encoding="utf-8").strip()
+        if not prompt:
+            raise SystemExit(f"Prompt file is empty: {args.prompt_file}")
+
     steps, guidance_scale = _resolve_settings(args.base, args.steps, args.guidance_scale)
-    text_quant = None if args.text_quant_method == "fp16" else args.text_quant_method
-    denoiser_quant = None if args.denoiser_quant_method == "fp16" else args.denoiser_quant_method
+    text_quant = None if args.text_quant_method in {"fp16", "bf16"} else args.text_quant_method
+    denoiser_quant = None if args.denoiser_quant_method in {"fp16", "bf16"} else args.denoiser_quant_method
     loras = _parse_loras_arg(args.loras)
+
+    governor = (
+        ThermalGovernor(limit_c=args.max_temp_c, poll_s=args.temp_poll_s)
+        if args.max_temp_c is not None
+        else None
+    )
+    if governor is not None:
+        print(f"  * thermal guard: cooldown above {governor.limit_c}C, poll {governor.poll_s:.1f}s")
 
     images = generate_image(
         args.root,
-        prompt=args.prompt,
+        prompt=prompt,
         image=args.images,
         width=args.width,
         height=args.height,
@@ -562,9 +702,12 @@ def main() -> None:
         ref_size=args.ref_size,
         text_quant_method=text_quant,
         denoiser_quant_method=denoiser_quant,
+        denoiser_dir=args.denoiser_dir,
         loras=loras,
         max_length=args.max_length,
         stream_denoiser=args.stream_denoiser,
+        vae_tiling=args.vae_tiling,
+        governor=governor,
     )
 
     output_dir = Path(args.root).expanduser().resolve() / "flux3" / "outputs"

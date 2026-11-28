@@ -11,6 +11,7 @@ from pathlib import Path
 
 from flux2.sample import _list_step_checkpoints, _parse_sample_indices, _resolution_from_ratio
 from flux3.config import resolve_model_root
+from utils.thermal import ThermalGovernor
 
 DEFAULT_SAMPLE_SEED = 19930625
 DEFAULT_STEPS = 16
@@ -46,6 +47,15 @@ def parse_args() -> argparse.Namespace:
         help="Keep reference images below ref_res.",
     )
     parser.add_argument("--start", type=int, default=1, help="First step checkpoint number to render.")
+    parser.add_argument(
+        "--end",
+        type=int,
+        default=None,
+        help=(
+            "Last step checkpoint number to render, inclusive. Default: render every "
+            "checkpoint at or after --start."
+        ),
+    )
     parser.add_argument("--steps", type=int, default=DEFAULT_STEPS, help=f"Denoise steps. Default: {DEFAULT_STEPS}.")
     parser.add_argument(
         "--distill",
@@ -60,8 +70,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sample-seed", "--sample_seed", dest="sample_seed", type=int, default=DEFAULT_SAMPLE_SEED)
     parser.add_argument("--sample-indices", dest="sample_indices", type=str, default=None)
     parser.add_argument("--trigger", type=str, help="Required for captionless datasets.")
-    parser.add_argument("--text-quant-method", default="q8-mini", help='"fp16" loads the fp16 weights.')
-    parser.add_argument("--denoiser-quant-method", default="q6-mini", help='"fp16" loads the fp16 weights.')
+    parser.add_argument("--text-quant-method", default="q8-mini", help='"bf16" loads the unquantized weights.')
+    parser.add_argument("--denoiser-quant-method", default="q6-mini", help='"bf16" loads the unquantized weights.')
     parser.add_argument("--max-length", type=int, default=512, help="Maximum text tokens.")
     parser.add_argument(
         "--stream-denoiser",
@@ -71,6 +81,24 @@ def parse_args() -> argparse.Namespace:
             "Keep the quantized weights in pinned host memory and copy each layer to the GPU "
             "for its own multiply."
         ),
+    )
+    parser.add_argument(
+        "--max-temp",
+        dest="max_temp_c",
+        type=int,
+        default=None,
+        help=(
+            "Cooldown guard in Celsius. After a denoise step at or above this temperature, "
+            "sleep until the card has shed as much heat as the previous burst added. "
+            "Off by default."
+        ),
+    )
+    parser.add_argument(
+        "--temp-poll",
+        dest="temp_poll_s",
+        type=float,
+        default=4.0,
+        help="Seconds between temperature reads while cooling (default: 4)",
     )
     return parser.parse_args()
 
@@ -97,6 +125,8 @@ def main() -> None:
         raise ValueError("--prompt must not be empty.")
     if normalized_prompt is not None and args.trigger is not None:
         raise ValueError("--trigger is only used with captionless datasets.")
+    if args.end is not None and args.end < args.start:
+        raise ValueError("--end must be at or after --start.")
 
     project_path = args.project.expanduser().resolve()
     checkpoints_dir = project_path / "models"
@@ -106,10 +136,13 @@ def main() -> None:
     checkpoints = [
         (step_number, checkpoint_path)
         for step_number, checkpoint_path in _list_step_checkpoints(checkpoints_dir)
-        if step_number >= args.start
+        if step_number >= args.start and (args.end is None or step_number <= args.end)
     ]
     if not checkpoints:
-        raise FileNotFoundError(f"No step checkpoints found at or after step {args.start} in {checkpoints_dir}")
+        upper = "" if args.end is None else f" and at or before step {args.end}"
+        raise FileNotFoundError(
+            f"No step checkpoints found at or after step {args.start}{upper} in {checkpoints_dir}"
+        )
     sample_dir = project_path / "samples"
     sample_dir.mkdir(parents=True, exist_ok=True)
 
@@ -138,6 +171,7 @@ def main() -> None:
     from flux3.gen import _load_vae, _resolve_settings, denoise
     from flux3.inputs import build_sigmas, decode_tokens, encode_prompt, prepare_image_ids
     from flux3.lora.config import FLUX3_LORA_TARGETS
+    from flux3.models.denoiser.precision import COMPUTE_DTYPE
     from flux3.train.dataset import Flux3Dataset
     from utils.quant.streaming import (
         enable_streaming,
@@ -151,8 +185,8 @@ def main() -> None:
         raise RuntimeError("CUDA is not available in this environment.")
 
     model_root = resolve_model_root(args.root)
-    text_quant = None if args.text_quant_method == "fp16" else args.text_quant_method
-    denoiser_quant = None if args.denoiser_quant_method == "fp16" else args.denoiser_quant_method
+    text_quant = None if args.text_quant_method in {"fp16", "bf16"} else args.text_quant_method
+    denoiser_quant = None if args.denoiser_quant_method in {"fp16", "bf16"} else args.denoiser_quant_method
     variant = "distill" if args.distill else "base"
     steps, guidance_scale = _resolve_settings(not args.distill, args.steps, args.guidance_scale)
     use_cfg = not args.distill and guidance_scale != 1.0
@@ -234,7 +268,7 @@ def main() -> None:
         negative_embeds, negative_ids = encode_prompt(
             tokenizer, text_encoder, "", device=device, max_length=args.max_length
         )
-        negative = (negative_embeds.to("cpu", torch.float16), negative_ids.to("cpu"))
+        negative = (negative_embeds.to("cpu", torch.bfloat16), negative_ids.to("cpu"))
         del tokenizer, text_encoder
         torch.cuda.empty_cache()
         print(f"  * done in {time.perf_counter() - negative_start:.3f}s")
@@ -253,7 +287,6 @@ def main() -> None:
         model_root / "transformer",
         denoiser_quant,
         variant,
-        offloading=args.stream_denoiser,
         stream_denoiser=args.stream_denoiser,
     )
     injected = inject_trainable_lora_modules(
@@ -277,6 +310,14 @@ def main() -> None:
     vae = _load_vae(model_root / "vae")
     sigmas = build_sigmas(steps).to(device)
 
+    governor = (
+        ThermalGovernor(limit_c=args.max_temp_c, poll_s=args.temp_poll_s)
+        if args.max_temp_c is not None
+        else None
+    )
+    if governor is not None:
+        print(f"  * thermal guard: cooldown above {governor.limit_c}C, poll {governor.poll_s:.1f}s")
+
     def denoise_samples(step_number: int) -> list[tuple[int, torch.Tensor]]:
         rendered = []
         for sample_index in sample_indices:
@@ -292,14 +333,14 @@ def main() -> None:
             text_item = None if normalized_prompt is not None else dataset.text_embeddings[selected]
             if text_item is None:
                 text_item = dataset.trigger_embedding
-            embeds = text_item[0].unsqueeze(0).to(device=device, dtype=torch.float16)
+            embeds = text_item[0].unsqueeze(0).to(device=device, dtype=torch.bfloat16)
             txt_ids = text_item[1].to(device)
 
             cond = None
             cond_ids = None
             ref_latents = dataset.ref_latents[selected]
             if ref_latents is not None:
-                cond = ref_latents[0].unsqueeze(0).to(device=device, dtype=torch.float16)
+                cond = ref_latents[0].unsqueeze(0).to(device=device, dtype=COMPUTE_DTYPE)
                 cond_ids = ref_latents[1].to(device)
 
             grid_h = height // _PATCH_PIXELS
@@ -320,13 +361,14 @@ def main() -> None:
                 cond_ids=cond_ids,
                 neg=negative if use_cfg else None,
                 guidance_scale=guidance_scale,
+                governor=governor,
             )
             rendered.append((sample_index, latents.cpu()))
             del embeds, txt_ids, cond, cond_ids, latents, img_ids
         return rendered
 
     def decode_samples(step_number: int, rendered: list[tuple[int, torch.Tensor]]) -> None:
-        with _on_device(vae, device, dtype=torch.float16):
+        with _on_device(vae, device):
             for sample_index, latents in rendered:
                 width, height = sample_resolutions[sample_index]
                 output_path = next_output_path(step_number, sample_index, width, height)
