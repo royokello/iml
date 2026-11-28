@@ -3,7 +3,7 @@ from pathlib import Path
 
 root = Path("/path/to/model")
 
-for name in ["cond/sym_med_nano_quant.safetensors", "uncond/sym_med_nano_quant.safetensors"]:
+for name in ["cond/sym_med_nano.safetensors", "uncond/sym_med_nano.safetensors"]:
     path = root / name
     tensors = load_file(path)
     before = len(tensors)

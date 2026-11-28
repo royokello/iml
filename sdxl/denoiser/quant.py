@@ -224,7 +224,7 @@ def _quantize_unet(
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    output_path = out_dir / f"{method.replace('-', '_')}_quant.safetensors"
+    output_path = out_dir / f"{method.replace('-', '_')}.safetensors"
     print(f"Saving {output_path} ...", flush=True)
     save_file(
         result,

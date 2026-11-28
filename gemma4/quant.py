@@ -250,7 +250,7 @@ def quantize_gemma4(
 
     language_path = _save_language_quantized(
         checkpoint_path,
-        gemma4_path / f"language_{method}_quant.safetensors",
+        gemma4_path / f"language_{method}.safetensors",
         method=method,
         targets_by_method=targets_by_method,
     )

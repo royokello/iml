@@ -2,7 +2,7 @@
 """Generate one image from a prepared SDXL model folder.
 
 The model folder comes from `python -m sdxl.denoiser.quant`. The UNet is read
-from `<model>/unet/<method>_quant.safetensors` by default. Pass `--no-quant` to
+from `<model>/unet/<method>.safetensors` by default. Pass `--no-quant` to
 use the fp16 file, which needs `--keep-fp16` at quantize time.
 """
 
@@ -103,7 +103,7 @@ def generate_image(
         steps: The number of denoising steps.
         cfg: The classifier-free guidance scale.
         method: The quantization method. The UNet is read from
-            `<root>/sdxl/<name>/unet/<method>_quant.safetensors`.
+            `<root>/sdxl/<name>/unet/<method>.safetensors`.
         no_quant: Read the fp16 UNet checkpoint instead of the quantized one.
         stream_denoiser: Keep the quantized weights in pinned host memory and
             copy each layer to the GPU for its own multiply. Peak UNet memory

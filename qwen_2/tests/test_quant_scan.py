@@ -10,7 +10,7 @@ class QuantScanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             for stem in ("q8", "q6_mini", "q4_max", "sym_med_nano", "aff_high_nano", "fp16"):
-                (directory / f"{stem}_quant.safetensors").touch()
+                (directory / f"{stem}.safetensors").touch()
             self.assertEqual(_extract_methods(directory), ["fp16", "q4-max", "q6-mini", "q8"])
 
     def test_missing_directory_returns_nothing(self):

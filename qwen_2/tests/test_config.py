@@ -13,6 +13,7 @@ from qwen_2.config import (
     calculate_shift,
     image_token_count,
     parse_quant_method,
+    resolve_component_dir,
     resolve_model_root,
     resolve_outputs_dir,
     resolve_sizes,
@@ -47,6 +48,34 @@ class ConfigTest(unittest.TestCase):
         root = "/tmp/iml"
         self.assertEqual(str(resolve_model_root(root)), "/tmp/iml/qwen_2/model")
         self.assertEqual(str(resolve_outputs_dir(root)), "/tmp/iml/qwen_2/outputs")
+
+    def test_component_dir_appends_the_variant_under_the_root(self):
+        self.assertEqual(
+            str(resolve_component_dir("/tmp/iml", None, "denoiser", "turbo")),
+            "/tmp/iml/qwen_2/model/denoiser/turbo",
+        )
+        self.assertEqual(
+            str(resolve_component_dir("/tmp/iml", None, "text_encoder")),
+            "/tmp/iml/qwen_2/model/text_encoder",
+        )
+
+    def test_output_overrides_the_root_and_adds_only_the_variant(self):
+        self.assertEqual(
+            str(resolve_component_dir("/tmp/iml", "/tmp/out", "denoiser", "base")),
+            "/tmp/out/base",
+        )
+        self.assertEqual(
+            str(resolve_component_dir(None, "/tmp/out", "denoiser", "turbo")),
+            "/tmp/out/turbo",
+        )
+        self.assertEqual(
+            str(resolve_component_dir(None, "/tmp/out", "text_encoder")),
+            "/tmp/out",
+        )
+
+    def test_component_dir_needs_a_root_or_an_output(self):
+        with self.assertRaises(ValueError):
+            resolve_component_dir(None, None, "denoiser", "turbo")
 
     def test_dtype_names_select_the_unquantized_checkpoint(self):
         for name in ("fp16", "bf16", "fp32"):

@@ -38,7 +38,7 @@ def quantize_text_encoder(
         raise FileNotFoundError(f"Text encoder directory not found: {model_dir}")
 
     checkpoint_path = model_dir / _CHECKPOINT_NAME
-    output_path = output_dir / f"{method}_quant.safetensors"
+    output_path = output_dir / f"{method}.safetensors"
 
     print(f"Applying {method} quantization for WAN22 T5 text encoder ...")
     quantize_start = time.perf_counter()

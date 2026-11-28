@@ -10,7 +10,7 @@ from safetensors import safe_open
 from flux2.denoiser.loader import _list_checkpoint_keys, _materialize_meta_tensors
 from krea_2.denoiser.targets import _build_krea2_denoiser_target_tensors
 from krea_2.models.denoiser.transformer import Krea2Transformer2DModel
-from utils.loaders.sharded import load_local_sharded_checkpoint, stream_local_sharded_checkpoint
+from utils.loaders.sharded import load_local_sharded_checkpoint
 from utils.loaders.single import load_local_single_checkpoint, stream_local_single_checkpoint
 from utils.quant.linear import QuantizedLinear
 from utils.quant.name import convert_quant_ranks
@@ -99,8 +99,6 @@ def load_krea2_denoiser(
     quant_method: str | None = None,
     *,
     distilled: bool = True,
-    offloading: bool = False,
-    stream_load: bool | None = None,
     stream_denoiser: bool = False,
 ) -> Krea2Transformer2DModel:
     """Load the Krea 2 denoiser.
@@ -108,13 +106,11 @@ def load_krea2_denoiser(
     Args:
         path: The `denoiser` folder, or a `denoiser/<variant>` folder.
         quant_method: A quantization method name, or None for plain weights.
-            `"fp16"` reads `<variant>/fp16_quant.safetensors`.
+            `"fp16"` reads `<variant>/fp16.safetensors`.
         distilled: True for the turbo variant, False for raw.
-        offloading: Build and keep the weights in host memory.
-        stream_load: Copy tensors into the model one at a time. Defaults to
-            `offloading`.
-        stream_denoiser: Keep the quantized weights in pinned host memory and
-            copy each layer onto the GPU for its own multiply.
+        stream_denoiser: Build the model on meta, read the checkpoint into
+            pinned host memory one tensor at a time, and copy each layer onto
+            the GPU for its own multiply. Requires a quantized method.
 
     Returns:
         The denoiser in eval mode with float weights in fp16.
@@ -164,17 +160,14 @@ def load_krea2_denoiser(
     if not checkpoint_dir.is_dir():
         raise FileNotFoundError(f"Denoiser checkpoint directory not found: {checkpoint_dir}")
 
-    # A streamed denoiser keeps only its quantized buffers in host memory, so
-    # build on meta and let the streamed load materialize the rest. Building on
-    # CPU would allocate the full fp16 model first (~26 GB for Krea 2).
-    build_device = "cpu" if (offloading and not stream_denoiser) else "meta"
-    model = _build_model_from_config(model_dir, device=build_device)
-    if stream_load is None:
-        stream_load = offloading
+    # Build on meta. A streamed denoiser keeps only its quantized buffers in
+    # host memory, and the raw model is far too large to allocate on the CPU
+    # first (~26 GB for Krea 2). The load below assigns the real tensors.
+    model = _build_model_from_config(model_dir, device="meta")
 
     quantized_checkpoint_path = None
     if quant_method is not None:
-        quantized_checkpoint_path = checkpoint_dir / f"{quant_method_key}_quant.safetensors"
+        quantized_checkpoint_path = checkpoint_dir / f"{quant_method_key}.safetensors"
         if not quantized_checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {quantized_checkpoint_path}. Run the denoiser quantizer first."
@@ -184,28 +177,16 @@ def load_krea2_denoiser(
     if quantized_checkpoint_path is None:
         single_path = checkpoint_dir / "diffusion_pytorch_model.safetensors"
         if single_path.is_file():
-            if stream_load:
-                incompatible = stream_local_single_checkpoint(model, single_path, offloading=offloading)
-            else:
-                incompatible = load_local_single_checkpoint(model, single_path)
+            incompatible = load_local_single_checkpoint(model, single_path)
         elif any(checkpoint_dir.glob(_SHARD_PATTERN)):
             _check_shard_keys(model, checkpoint_dir)
             print(f"    loading sharded checkpoint from {checkpoint_dir}")
-            if stream_load:
-                stream_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern=_SHARD_PATTERN,
-                    offloading=offloading,
-                )
-            else:
-                load_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern=_SHARD_PATTERN,
-                )
+            load_local_sharded_checkpoint(
+                model,
+                checkpoint_dir,
+                index_filename=None,
+                shard_pattern=_SHARD_PATTERN,
+            )
             incompatible = {"unexpected_keys": [], "missing_keys": []}
         else:
             raise FileNotFoundError(f"Denoiser checkpoint not found in {checkpoint_dir}")
@@ -231,18 +212,16 @@ def load_krea2_denoiser(
             )
 
         if stream_denoiser:
-            # The model was built on meta: see build_device above. The streamed
-            # load assigns through `parameter.data`, which meta rejects.
+            # The model was built on meta: see above. The streamed load assigns
+            # through `parameter.data`, which meta rejects.
             _materialize_meta_parameters(model)
-
-        if stream_load:
             incompatible = stream_local_single_checkpoint(
-                model, quantized_checkpoint_path, offloading=offloading
+                model, quantized_checkpoint_path, offloading=True
             )
         else:
             incompatible = load_local_single_checkpoint(model, quantized_checkpoint_path)
 
-    if not offloading:
+    if not stream_denoiser:
         _materialize_meta_tensors(model)
 
     unexpected = incompatible.get("unexpected_keys") or []

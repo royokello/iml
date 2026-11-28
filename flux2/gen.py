@@ -711,7 +711,6 @@ def generate_image(
             quant_method=denoiser_quant_method,
             variant=transformer_variant,
             version=resolved_version,
-            offloading=stream_denoiser,
             stream_denoiser=stream_denoiser,
         )
     else:

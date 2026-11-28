@@ -38,7 +38,7 @@ def _load_anima_text_encoder(
 
     quantized_path = None
     if quant_method is not None:
-        quantized_path = model_dir / f"{quant_method_key}_quant.safetensors"
+        quantized_path = model_dir / f"{quant_method_key}.safetensors"
         if quantized_path.is_file():
             print(f"    using saved quantized checkpoint: {quantized_path.name}")
         else:

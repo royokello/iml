@@ -213,7 +213,7 @@ def load_sdxl_denoiser(
         if not checkpoint_path.is_file():
             raise FileNotFoundError(f"UNet checkpoint not found: {checkpoint_path}")
     else:
-        checkpoint_path = unet_dir / f"{quant_method.replace('-', '_')}_quant.safetensors"
+        checkpoint_path = unet_dir / f"{quant_method.replace('-', '_')}.safetensors"
         if not checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {checkpoint_path}. Run sdxl.denoiser.quant first."

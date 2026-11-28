@@ -8,10 +8,7 @@ from typing import Dict
 import torch
 from safetensors import safe_open
 
-from utils.loaders.sharded import (
-    load_local_sharded_checkpoint,
-    stream_local_sharded_checkpoint,
-)
+from utils.loaders.sharded import load_local_sharded_checkpoint
 from utils.loaders.single import load_local_single_checkpoint, stream_local_single_checkpoint
 from torch.nn import RMSNorm
 from utils.quant.linear import QuantizedLinear
@@ -86,8 +83,6 @@ def _load_flux2_denoiser(
     variant: str = "distill",
     version: str = "4b",
     *,
-    offloading: bool = False,
-    stream_load: bool | None = None,
     stream_denoiser: bool = False,
 ) -> Flux2Transformer2DModel:
     variant = variant.strip().lower()
@@ -131,15 +126,13 @@ def _load_flux2_denoiser(
     if not checkpoint_dir.is_dir():
         raise FileNotFoundError(f"Denoiser checkpoint directory not found: {checkpoint_dir}")
 
-    build_device = "cpu" if offloading else "meta"
+    build_device = "cpu" if stream_denoiser else "meta"
     model = _build_model_from_config(model_dir, device=build_device)
-    if stream_load is None:
-        stream_load = offloading
 
     # ---- Quantised checkpoint path ----
     quantized_checkpoint_path = None
     if quant_method is not None:
-        quantized_filename = f"{quant_method_key}_quant.safetensors"  # e.g. "q4_max_quant.safetensors"
+        quantized_filename = f"{quant_method_key}.safetensors"  # e.g. "q4_max.safetensors"
         quantized_checkpoint_path = checkpoint_dir / quantized_filename
         if not quantized_checkpoint_path.is_file():
             print(f"    saved quantized checkpoint not found in {checkpoint_dir}; quantizing on the fly")
@@ -155,35 +148,22 @@ def _load_flux2_denoiser(
             path.name for path in checkpoint_dir.glob("diffusion_pytorch_model-*.safetensors")
         )
         if checkpoint_path.is_file():
-            if stream_load:
-                incompatible = stream_local_single_checkpoint(model, checkpoint_path, offloading=offloading)
-            else:
-                incompatible = load_local_single_checkpoint(model, checkpoint_path)
+            incompatible = load_local_single_checkpoint(model, checkpoint_path)
             if incompatible.get("unexpected_keys"):
                 raise RuntimeError(
                     "Unexpected keys in denoiser checkpoint: " + ", ".join(sorted(incompatible["unexpected_keys"]))
                 )
         elif checkpoint_shards:
             print(f"    loading sharded checkpoint from {checkpoint_dir}")
-            if stream_load:
-                stream_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern="diffusion_pytorch_model-*.safetensors",
-                    offloading=offloading,
-                )
-            else:
-                load_local_sharded_checkpoint(
-                    model,
-                    checkpoint_dir,
-                    index_filename=None,
-                    shard_pattern="diffusion_pytorch_model-*.safetensors",
-                )
+            load_local_sharded_checkpoint(
+                model,
+                checkpoint_dir,
+                index_filename=None,
+                shard_pattern="diffusion_pytorch_model-*.safetensors",
+            )
         else:
             raise FileNotFoundError(f"Denoiser checkpoint not found: {checkpoint_path}")
-        if not offloading:
-            _materialize_meta_tensors(model)
+        _materialize_meta_tensors(model)
     else:
         # Load a pre‑quantised checkpoint
         checkpoint_keys = _list_checkpoint_keys(quantized_checkpoint_path)
@@ -207,15 +187,15 @@ def _load_flux2_denoiser(
             checkpoint_keys=checkpoint_keys,
         )
 
-        if stream_load:
-            incompatible = stream_local_single_checkpoint(model, quantized_checkpoint_path, offloading=offloading)
+        if stream_denoiser:
+            incompatible = stream_local_single_checkpoint(model, quantized_checkpoint_path, offloading=True)
         else:
             incompatible = load_local_single_checkpoint(model, quantized_checkpoint_path)
         if incompatible.get("unexpected_keys"):
             raise RuntimeError(
                 "Unexpected keys in denoiser checkpoint: " + ", ".join(sorted(incompatible["unexpected_keys"]))
             )
-        if not offloading:
+        if not stream_denoiser:
             _materialize_meta_tensors(model)
 
     # ---- Quantise on the fly if no pre‑quantised file was found ----
@@ -235,10 +215,7 @@ def _load_flux2_denoiser(
 
     # ---- Finalise dtype ----
     if quant_method is None:
-        if offloading:
-            _cast_float_tensors_except_quantized_linear(model, torch.float16)
-        else:
-            model = model.to(dtype=torch.float16)
+        model = model.to(dtype=torch.float16)
     else:
         _cast_float_tensors_except_quantized_linear(model, torch.float16)
 

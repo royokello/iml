@@ -180,7 +180,6 @@ def main(
         model_root / "denoiser",
         denoiser_quant,
         distilled=False,
-        offloading=stream_denoiser,
         stream_denoiser=stream_denoiser,
     )
     for parameter in transformer.parameters():

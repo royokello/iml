@@ -91,7 +91,7 @@ def load_ideogram_transformer(
     model_dir = path.parent
 
     quant_name = quant_method.replace("-", "_")
-    quant_path = model_dir / f"{quant_name}_quant.safetensors"
+    quant_path = model_dir / f"{quant_name}.safetensors"
     if not quant_path.is_file():
         raise FileNotFoundError(
             f"Quantized checkpoint not found: {quant_path}. "

@@ -91,10 +91,12 @@ def generate_image(
     variant: str = "turbo",
     text_quant_method: str,
     denoiser_quant_method: str,
+    denoiser_dir: str | Path | None = None,
     stream_denoiser: bool = False,
     kv_cache: bool = True,
     stream_text_encoder: bool = False,
     vae_dtype: str = "fp16",
+    vae_tiling: bool = False,
     rgba: bool = True,
     images: Sequence[str] | None = None,
     ref_size: int = DEFAULT_REF_SIZE,
@@ -124,12 +126,18 @@ def generate_image(
         denoiser_quant_method: Denoiser quant method, or `fp16`, `bf16`, or
             `fp32` for the unquantized checkpoint. Required for the same
             reason. `DEFAULT_DENOISER_QUANT_METHOD` holds the CLI value.
+        denoiser_dir: The folder that holds the denoiser quant files. It
+            overrides the default `<root>/qwen_2/model/denoiser/<variant>`
+            search folder, while `config.json` stays in the model tree. None
+            uses the default folder.
         stream_denoiser: Keep the quantized weights in pinned host memory and
             copy each layer to the GPU for its own multiply.
         kv_cache: Reuse the text prefix keys and values across steps.
         stream_text_encoder: Keep the quantized text-encoder weights in pinned
             host memory and copy each layer to the GPU for its own multiply.
         vae_dtype: `fp16` or `fp32`.
+        vae_tiling: Decode the VAE in overlapping tiles. Lowers the peak VRAM
+            at large output sizes.
         rgba: Keep 4 channels. False flattens alpha over white.
         images: Reference image paths. One or more. None means text-to-image.
         ref_size: The reference area side length, a multiple of 32. Each
@@ -282,7 +290,7 @@ def generate_image(
         model_root / "denoiser",
         denoiser_quant_method,
         variant=variant,
-        offloading=stream_denoiser,
+        quant_dir=denoiser_dir,
         stream_denoiser=stream_denoiser,
     )
     if loras:
@@ -365,6 +373,8 @@ def generate_image(
     vae_start = time.perf_counter()
     print("  * loading vae ...")
     vae = load_qwen2_vae(model_root / "vae", dtype=_vae_dtype(vae_dtype)).to(device)
+    if vae_tiling:
+        vae.enable_tiling()
     torch.cuda.synchronize(device)
     output_folder = Path(output_dir) if output_dir else resolve_outputs_dir(root)
     output_folder.mkdir(parents=True, exist_ok=True)
@@ -412,7 +422,13 @@ def generate_image(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate images with Qwen Image 2.1.")
     parser.add_argument("--root", required=True, help="Root folder that contains qwen_2/model.")
-    parser.add_argument("--prompt", required=True, help="Prompt text.")
+    prompt_group = parser.add_mutually_exclusive_group(required=True)
+    prompt_group.add_argument("--prompt", default=None, help="Prompt text.")
+    prompt_group.add_argument(
+        "--prompt-file",
+        default=None,
+        help="UTF-8 text file that holds the prompt. Use it for long prompts.",
+    )
     parser.add_argument("--negative-prompt", default="", help="Negative prompt, used when --guidance-scale > 1.")
     parser.add_argument("--width", type=int, default=None, help="Output width (multiple of 32). Defaults to the last reference width, else 1024.")
     parser.add_argument("--height", type=int, default=None, help="Output height (multiple of 32). Defaults to the last reference height, else 1024.")
@@ -425,10 +441,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--variant", choices=VARIANTS, default="turbo", help="Checkpoint variant.")
     parser.add_argument("--text-quant-method", default=DEFAULT_TEXT_QUANT_METHOD, help='Text encoder quant method, or fp16/bf16/fp32 for the unquantized checkpoint.')
     parser.add_argument("--denoiser-quant-method", default=DEFAULT_DENOISER_QUANT_METHOD, help='Denoiser quant method, or fp16/bf16/fp32 for the unquantized checkpoint.')
+    parser.add_argument("--denoiser-dir", default=None, help="Folder that holds the denoiser quant files. Overrides <root>/qwen_2/model/denoiser/<variant>.")
     parser.add_argument("--stream-denoiser", action="store_true", help="Stream the denoiser weights from host memory.")
     parser.add_argument("--no-kv-cache", action="store_true", help="Disable the prefix KV cache.")
     parser.add_argument("--stream-text-encoder", action="store_true", help="Stream the text-encoder weights from host memory.")
     parser.add_argument("--vae-dtype", choices=_VAE_DTYPES, default="fp16", help="VAE dtype.")
+    parser.add_argument("--vae-tiling", action="store_true", help="Decode the VAE in tiles. Lowers the peak VRAM at large sizes.")
     parser.add_argument("--rgb", action="store_true", help="Flatten alpha over white. Default keeps RGBA.")
     parser.add_argument("--output", default=None, help="Output folder. Defaults to <root>/qwen_2/outputs.")
     return parser.parse_args()
@@ -436,9 +454,14 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    prompt = args.prompt
+    if args.prompt_file:
+        prompt = Path(args.prompt_file).expanduser().read_text(encoding="utf-8").strip()
+        if not prompt:
+            raise SystemExit(f"Prompt file is empty: {args.prompt_file}")
     generate_image(
         args.root,
-        prompt=args.prompt,
+        prompt=prompt,
         negative_prompt=args.negative_prompt,
         width=args.width,
         height=args.height,
@@ -448,10 +471,12 @@ def main() -> None:
         variant=args.variant,
         text_quant_method=args.text_quant_method,
         denoiser_quant_method=args.denoiser_quant_method,
+        denoiser_dir=args.denoiser_dir,
         stream_denoiser=args.stream_denoiser,
         kv_cache=not args.no_kv_cache,
         stream_text_encoder=args.stream_text_encoder,
         vae_dtype=args.vae_dtype,
+        vae_tiling=args.vae_tiling,
         rgba=not args.rgb,
         images=_split_image_paths(args.images) if args.images else None,
         ref_size=args.ref_size,

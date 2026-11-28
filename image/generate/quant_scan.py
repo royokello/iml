@@ -8,7 +8,7 @@ _PLAIN_METHODS = {"fp16", "fp32", "bf16"}
 
 
 def _extract_methods(directory: Path) -> list[str]:
-    """Scan *_quant.safetensors and return the loadable method names.
+    """Scan *.safetensors and return the loadable method names.
 
     Dead names from the old scheme stay on disk, but no loader can read them,
     so the list keeps only the current methods and the plain dtypes.
@@ -23,11 +23,8 @@ def _extract_methods(directory: Path) -> list[str]:
         return []
     allowed = set(mixed_quant_methods()) | _PLAIN_METHODS
     methods: set[str] = set()
-    for fpath in directory.glob("*_quant.safetensors"):
-        name = fpath.stem  # e.g. "q8_quant"
-        if name.endswith("_quant"):
-            name = name[:-6]
-        method = name.replace("_", "-")
+    for fpath in directory.glob("*.safetensors"):
+        method = fpath.stem.replace("_", "-")
         if method in allowed:
             methods.add(method)
     return sorted(methods)

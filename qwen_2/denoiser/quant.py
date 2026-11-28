@@ -11,30 +11,35 @@ from utils.quant.model import quantize_model_tensors
 from utils.quant.targets import build_mixed_target_config
 from utils.text import replace_hyphens_with_underscores
 
-from qwen_2.config import VARIANTS, resolve_model_root
+from qwen_2.config import VARIANTS, resolve_component_dir
 from qwen_2.denoiser.targets import _build_qwen2_denoiser_target_tensors
 
 
 def _quantize_denoiser(
-    root: str | Path,
     input_dirpath: str | Path,
     method: str,
     variant: str,
+    root: str | Path | None = None,
+    output: str | Path | None = None,
 ) -> Path:
     """Quantize the Qwen Image 2.1 denoiser.
 
     Args:
-        root: The root folder. The output goes to
-            `<root>/qwen_2/model/denoiser/<variant>`.
         input_dirpath: The folder that holds the shard files.
         method: The quantization method.
         variant: The checkpoint variant, `turbo` or `base`.
+        root: The root folder. The output goes to
+            `<root>/qwen_2/model/denoiser/<variant>`. Ignored when `output` is
+            given.
+        output: The destination folder. It replaces the project hierarchy, so
+            the file goes to `<output>/<variant>`.
 
     Returns:
         The path of the quantized file.
 
     Raises:
         FileNotFoundError: If the input folder has no safetensors shard.
+        ValueError: If both `root` and `output` are None.
     """
     input_dir = Path(input_dirpath)
     model_files = sorted(input_dir.glob("*.safetensors"))
@@ -42,8 +47,8 @@ def _quantize_denoiser(
         raise FileNotFoundError(f"No .safetensors files found in {input_dir}")
 
     quant_name = replace_hyphens_with_underscores(method)
-    output_dir = resolve_model_root(root) / "denoiser" / variant
-    output_path = output_dir / f"{quant_name}_quant.safetensors"
+    output_dir = resolve_component_dir(root, output, "denoiser", variant)
+    output_path = output_dir / f"{quant_name}.safetensors"
 
     target_tensors = _build_qwen2_denoiser_target_tensors()
     targets = build_mixed_target_config(method, target_tensors)
@@ -51,9 +56,11 @@ def _quantize_denoiser(
     print(
         "Quantize denoiser args:\n"
         f"  root={root}\n"
+        f"  output={output}\n"
         f"  input={input_dirpath}\n"
         f"  method={method}\n"
-        f"  variant={variant}"
+        f"  variant={variant}\n"
+        f"  target={output_path}"
     )
     print("Targets")
     for target_method, target_names in targets.items():
@@ -85,21 +92,39 @@ def _quantize_denoiser(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Quantize the Qwen Image 2.1 denoiser.")
-    parser.add_argument("--root", required=True, help="Root folder to receive the quantized output.")
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="Root folder to receive the quantized output. The file goes to <root>/qwen_2/model/denoiser/<variant>/.",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Exact destination folder. It overrides --root and the file goes to <output>/<variant>/.",
+    )
     parser.add_argument("--input", required=True, help="Source directory containing .safetensors shards.")
     parser.add_argument(
         "--variant",
         required=True,
         choices=VARIANTS,
-        help="Checkpoint variant. The output goes to <root>/qwen_2/model/denoiser/<variant>/.",
+        help="Checkpoint variant. The output goes to a <variant> folder.",
     )
     parser.add_argument("--method", default="q6-mini", help="Quantization method (default: q6-mini).")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.root is None and args.output is None:
+        parser.error("one of --root or --output is required")
+    return args
 
 
 def main() -> None:
     args = parse_args()
-    output_path = _quantize_denoiser(args.root, args.input, method=args.method, variant=args.variant)
+    output_path = _quantize_denoiser(
+        args.input,
+        method=args.method,
+        variant=args.variant,
+        root=args.root,
+        output=args.output,
+    )
     print(f"Saved quantized denoiser to {output_path}")
 
 

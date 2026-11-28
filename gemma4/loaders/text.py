@@ -306,7 +306,7 @@ def load_gemma4_text_model(
     quantized_checkpoint_path = (
         None
         if quant_method is None
-        else model_dir / f"language_{quant_method.strip().lower()}_quant.safetensors"
+        else model_dir / f"language_{quant_method.strip().lower()}.safetensors"
     )
 
     if quant_method is None or quantized_checkpoint_path is None or not quantized_checkpoint_path.is_file():

@@ -55,7 +55,7 @@ def _quantize_denoiser(
         print(f" * {target_method}: {len(target_names)} tensors")
 
     quant_name = method.replace("-", "_")
-    output_path = output_model_dir / variant / f"{quant_name}_quant.safetensors"
+    output_path = output_model_dir / variant / f"{quant_name}.safetensors"
 
     print(f"Applying {method} mixed‑precision quantization for Flux2 {version} denoiser ({variant}) ...")
     quantize_start = time.perf_counter()

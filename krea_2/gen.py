@@ -394,7 +394,6 @@ def generate_image(
             model_root / "denoiser",
             denoiser_quant_method,
             distilled=distilled,
-            offloading=stream_denoiser,
             stream_denoiser=stream_denoiser,
         )
     else:

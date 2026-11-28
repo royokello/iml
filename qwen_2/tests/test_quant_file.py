@@ -20,7 +20,7 @@ def quant_path(*parts: str) -> str:
 
 def quant_file(method: str) -> str:
     """Return the quantized file name that the loaders expect for `method`."""
-    return f"{replace_hyphens_with_underscores(method)}_quant.safetensors"
+    return f"{replace_hyphens_with_underscores(method)}.safetensors"
 
 
 class QuantFileTest(unittest.TestCase):

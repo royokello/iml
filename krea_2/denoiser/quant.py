@@ -27,7 +27,7 @@ def _quantize_denoiser(
 
     quant_name = replace_hyphens_with_underscores(method)
     output_dir = Path(root) / "krea_2" / "model" / "denoiser" / variant
-    output_path = output_dir / f"{quant_name}_quant.safetensors"
+    output_path = output_dir / f"{quant_name}.safetensors"
 
     target_tensors = _build_krea2_denoiser_target_tensors()
     targets = build_mixed_target_config(method, target_tensors)

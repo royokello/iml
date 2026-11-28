@@ -15,7 +15,7 @@ from safetensors import safe_open
 
 from qwen_2.config import VARIANTS, parse_quant_method
 from qwen_2.denoiser.targets import _build_qwen2_denoiser_target_tensors
-from utils.loaders.sharded import load_local_sharded_checkpoint, stream_local_sharded_checkpoint
+from utils.loaders.sharded import load_local_sharded_checkpoint
 from utils.loaders.single import load_local_single_checkpoint, stream_local_single_checkpoint
 from utils.quant.linear import QuantizedLinear
 from utils.quant.replace import replace_targeted_linear_modules, target_tensors_to_linear_names
@@ -118,8 +118,7 @@ def load_qwen2_denoiser(
     quant_method: str | None = None,
     *,
     variant: str = "turbo",
-    offloading: bool = False,
-    stream_load: bool | None = None,
+    quant_dir: str | Path | None = None,
     stream_denoiser: bool = False,
 ) -> QwenImage21Transformer2DModel:
     """Load the Qwen Image 2.1 denoiser.
@@ -130,11 +129,13 @@ def load_qwen2_denoiser(
             `fp32` for the unquantized checkpoint, or None for the same with
             fp16 weights.
         variant: `turbo` or `base`.
-        offloading: Build and keep the weights in host memory.
-        stream_load: Copy tensors into the model one at a time. Defaults to
-            `offloading`.
-        stream_denoiser: Keep the quantized weights in pinned host memory and
-            copy each layer onto the GPU for its own multiply.
+        quant_dir: The folder that holds the quantized checkpoint files. It
+            replaces the default `<denoiser>/<variant>` search folder, while
+            `config.json` still comes from `path`. Use it to test checkpoints
+            that live outside the model tree.
+        stream_denoiser: Build the model on meta, read the checkpoint into
+            pinned host memory one tensor at a time, and copy each layer onto
+            the GPU for its own multiply. Requires a quantized method.
 
     Returns:
         The denoiser in eval mode with float weights in fp16.
@@ -189,14 +190,16 @@ def load_qwen2_denoiser(
     if not checkpoint_dir.is_dir():
         raise FileNotFoundError(f"Denoiser checkpoint directory not found: {checkpoint_dir}")
 
-    build_device = "cpu" if (offloading and not stream_denoiser) else "meta"
-    model = _build_model_from_config(model_dir, device=build_device)
-    if stream_load is None:
-        stream_load = offloading
+    # Build on meta. A streamed denoiser keeps only its quantized buffers in
+    # host memory; building on CPU would allocate the full model first.
+    model = _build_model_from_config(model_dir, device="meta")
 
     quantized_checkpoint_path = None
     if quant_method is not None:
-        quantized_checkpoint_path = checkpoint_dir / f"{quant_method_key}_quant.safetensors"
+        quant_source_dir = (
+            Path(quant_dir).expanduser().resolve() if quant_dir is not None else checkpoint_dir
+        )
+        quantized_checkpoint_path = quant_source_dir / f"{quant_method_key}.safetensors"
         if not quantized_checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {quantized_checkpoint_path}. Run the denoiser quantizer first."
@@ -207,20 +210,7 @@ def load_qwen2_denoiser(
         shard_paths = _shard_paths(checkpoint_dir)
         if not shard_paths:
             raise FileNotFoundError(f"Denoiser checkpoint not found in {checkpoint_dir}")
-        if stream_load and len(shard_paths) == 1:
-            incompatible = stream_local_single_checkpoint(
-                model, shard_paths[0], offloading=offloading
-            )
-        elif stream_load:
-            stream_local_sharded_checkpoint(
-                model,
-                checkpoint_dir,
-                index_filename=None,
-                shard_pattern=_SHARD_PATTERN,
-                offloading=offloading,
-            )
-            incompatible = {"unexpected_keys": [], "missing_keys": []}
-        elif len(shard_paths) == 1:
+        if len(shard_paths) == 1:
             incompatible = load_local_single_checkpoint(model, shard_paths[0])
         else:
             load_local_sharded_checkpoint(
@@ -246,15 +236,13 @@ def load_qwen2_denoiser(
 
         if stream_denoiser:
             _materialize_meta_parameters(model)
-
-        if stream_load:
             incompatible = stream_local_single_checkpoint(
-                model, quantized_checkpoint_path, offloading=offloading
+                model, quantized_checkpoint_path, offloading=True
             )
         else:
             incompatible = load_local_single_checkpoint(model, quantized_checkpoint_path)
 
-    if not offloading:
+    if not stream_denoiser:
         _check_meta_tensors(model)
 
     unexpected = incompatible.get("unexpected_keys") or []

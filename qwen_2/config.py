@@ -83,6 +83,39 @@ def resolve_outputs_dir(root: str | Path) -> Path:
     return Path(root).expanduser().resolve() / OUTPUTS_DIR
 
 
+def resolve_component_dir(
+    root: str | Path | None,
+    output: str | Path | None,
+    component: str,
+    variant: str | None = None,
+) -> Path:
+    """Return the folder that receives a quantized component file.
+
+    An explicit output folder replaces the project hierarchy. It receives the
+    variant folder, and nothing else.
+
+    Args:
+        root: The project root, or None when `output` is given.
+        output: The destination folder. It overrides `root`, so no `qwen_2`
+            or model folder is added under it.
+        component: The component folder name, such as `denoiser`.
+        variant: The checkpoint variant, or None to skip the variant folder.
+
+    Returns:
+        The destination folder.
+
+    Raises:
+        ValueError: If both `root` and `output` are None.
+    """
+    if output is not None:
+        folder = Path(output).expanduser().resolve()
+    elif root is not None:
+        folder = resolve_model_root(root) / component
+    else:
+        raise ValueError("Either a root or an output folder is required.")
+    return folder / variant if variant else folder
+
+
 def calculate_shift(image_tokens: int) -> float:
     """Return the flow-matching shift for a token count.
 

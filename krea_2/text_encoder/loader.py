@@ -185,7 +185,7 @@ def load_krea2_text_encoder(path: str | Path, quant_method: str | None = None) -
         model.eval()
         return model
 
-    quantized_path = model_dir / f"{quant_method_key}_quant.safetensors"
+    quantized_path = model_dir / f"{quant_method_key}.safetensors"
     if not quantized_path.is_file():
         raise FileNotFoundError(
             f"Quantized checkpoint not found: {quantized_path}. Run the text encoder quantizer first."

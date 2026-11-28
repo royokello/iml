@@ -53,7 +53,7 @@ def quantize_denoiser(
             f"Directory checked: {model_dir}. "
             "If you meant to quantize the text encoder, use `python -m wan22.quant.text_encoder` instead."
         )
-    output_path = output_dir / f"{method}_quant.safetensors"
+    output_path = output_dir / f"{method}.safetensors"
 
     print(f"Applying {method} quantization for WAN22 denoiser ...")
     quantize_start = time.perf_counter()

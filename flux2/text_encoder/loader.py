@@ -99,7 +99,7 @@ def _load_flux2_text_encoder(
     # 5. ---- Determine quantized checkpoint path ----
     quantized_state_path = None
     if quant_method is not None:
-        quantized_state_path = model_dir / f"{quant_method_key}_quant.safetensors"
+        quantized_state_path = model_dir / f"{quant_method_key}.safetensors"
         if not quantized_state_path.is_file():
             raise FileNotFoundError(
                 f"Quantized checkpoint not found: {quantized_state_path}. "
