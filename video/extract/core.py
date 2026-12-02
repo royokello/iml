@@ -460,7 +460,7 @@ def build_preview_set(
         if expected_count <= 0:
             continue
 
-        with tempfile.TemporaryDirectory(prefix="iml_extract_preview_") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="omlkit_extract_preview_") as temp_dir:
             generated_files = run_ffmpeg_preview_range(
                 ffmpeg_exe=ffmpeg_exe,
                 video_path=video_path,

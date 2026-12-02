@@ -334,7 +334,7 @@ def get_latest_stage(project_dir):
     return stages[0][1]
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description='Start the IML Ranker labeling tool.')
+    parser = argparse.ArgumentParser(description='Start the OMLKit Ranker labeling tool.')
     parser.add_argument('--project', required=True, help='Project directory path where files are kept')
     parser.add_argument('--stage', type=str, help='Stage number (optional, will use latest stage if not provided)')
     args = parser.parse_args()

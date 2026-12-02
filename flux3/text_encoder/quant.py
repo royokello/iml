@@ -77,7 +77,7 @@ def _quantize_text_encoder(
             "model": "flux3",
             "component": "text_encoder",
             "method": method,
-            "application": "IML",
+            "application": "OMLKit",
             "created_at": datetime.now(timezone.utc).isoformat(),
         },
     )

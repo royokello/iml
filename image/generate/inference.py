@@ -46,7 +46,7 @@ def _build_metadata(
     anima_variant: str | None = None,
 ) -> str:
     data = {
-        "iml_generate": {
+        "omlkit": {
             "version": "1.0",
             "job_id": job_id,
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
@@ -73,7 +73,7 @@ def _build_metadata(
         }
     }
     if model == "anima":
-        data["iml_generate"]["anima_variant"] = anima_variant
+        data["omlkit"]["anima_variant"] = anima_variant
     return json.dumps(data)
 
 
@@ -132,7 +132,7 @@ def generate_images(
         anima_variant=anima_variant,
     )
     pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text("iml_generate", metadata_str)
+    pnginfo.add_text("omlkit", metadata_str)
 
     if model == "flux":
         from flux2.gen import generate_image as flux_generate

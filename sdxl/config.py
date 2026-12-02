@@ -19,7 +19,7 @@ def resolve_model_root(root: str | Path, name: str = DEFAULT_MODEL_NAME) -> Path
     """Return `<root>/sdxl/<name>`.
 
     Args:
-        root: The data root, for example `/iml_root`.
+        root: The data root, for example `/root`.
         name: The model folder name. Defaults to `base`.
 
     Returns:

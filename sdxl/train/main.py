@@ -2,7 +2,7 @@
 
 Run from the repository root:
 
-    python -m sdxl.train.main --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --steps 1024 --cache-images --cache-text
+    python -m sdxl.train.main --root "/root" --project "/root/sdxl/loras/niji" --steps 1024 --cache-images --cache-text
 
 The project folder uses the Flux layout: `images/` holds the images and their
 `.txt` captions, `models/` holds `<step>.safetensors`, `<step>.optimizer.pt`,

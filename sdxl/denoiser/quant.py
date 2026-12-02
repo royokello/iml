@@ -233,7 +233,7 @@ def _quantize_unet(
             "model": "sdxl",
             "component": "denoiser",
             "method": method,
-            "application": "IML",
+            "application": "OMLKit",
             "created_at": datetime.now(timezone.utc).isoformat(),
         },
     )

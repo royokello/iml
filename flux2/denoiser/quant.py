@@ -78,7 +78,7 @@ def _quantize_denoiser(
             "version": version,
             "variant": variant,
             "method": method,
-            "application": "IML",
+            "application": "OMLKit",
             "created_at": datetime.now(timezone.utc).isoformat(),
         },
     )

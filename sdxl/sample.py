@@ -3,7 +3,7 @@
 
 Run from the repository root:
 
-    python -m sdxl.sample --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --sample-indices 1,2,3
+    python -m sdxl.sample --root "/root" --project "/root/sdxl/loras/niji" --sample-indices 1,2,3
 
 The project folder uses the Flux layout: `images/` holds the captions, `models/`
 holds `<step>.safetensors`, and the images go to `samples/`. The model is loaded

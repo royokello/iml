@@ -103,7 +103,7 @@ def _quantize_denoiser(
             "component": "denoiser",
             "variant": variant,
             "method": method,
-            "application": "IML",
+            "application": "OMLKit",
             "created_at": datetime.now(timezone.utc).isoformat(),
         },
     )

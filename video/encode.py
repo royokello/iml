@@ -169,7 +169,7 @@ def _find_optimal_crf(ffmpeg: str, ffprobe: str, input_path: str, resolution: in
     if duration < 1:
         raise RuntimeError(f"Video too short ({duration:.1f}s) for analysis")
 
-    with tempfile.TemporaryDirectory(prefix="iml_encode_") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="omlkit_encode_") as tmpdir:
         offsets = _sample_offsets(duration, sample_length, num_samples)
         if verbose:
             print(f"Analysis offsets: {[f'{o:.2f}s' for o in offsets]}")

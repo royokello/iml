@@ -1,8 +1,8 @@
-# IML
+# OMLKit
 
 Author: Roy Okello, Stelar Labs
 
-IML is a toolkit for image, video, and diffusion model workflows. It includes:
+OMLKit (Okello ML Kit) is a toolkit for image, video, and diffusion model workflows. It includes:
 - Image preprocessing (group, shape), dataset curation (cull), and YOLO-based cropping (crop)
 - Video frame extraction, grouping, loop detection, and quality analysis
 - Flux 2 and Ideogram 4
@@ -85,7 +85,7 @@ IML is a toolkit for image, video, and diffusion model workflows. It includes:
 
 3. Clone the repo.
    - `git clone <repo-url>`
-   - `cd iml`
+   - `cd omlkit`
 
 4. Create a virtual environment.
    - Windows: `python -m venv venv`
@@ -573,9 +573,9 @@ The unified `flux2` package provides the version-aware entrypoints for generatio
   - Uses `model-00001-of-00004.safetensors` through `model-00004-of-00004.safetensors` for `9b`
   - `--input` must point directly at the source `text_encoder` model directory
   - Builds the target tensor list from the shared Qwen linear suffixes and the version layer count
-  - Saves `<iml_root>/<model>/model/text_encoder/<method>.safetensors`, creating that output directory if needed
+  - Saves `<root>/<model>/model/text_encoder/<method>.safetensors`, creating that output directory if needed
 - Examples
-  - `python -m flux2.text_encoder.quant --root "/iml_root" --version 4b --input "/models/flux2_4b/text_encoder" --method q8-mini`
+  - `python -m flux2.text_encoder.quant --root "/root" --version 4b --input "/models/flux2_4b/text_encoder" --method q8-mini`
 - Useful args
   - `--root`
   - `--input`
@@ -592,7 +592,7 @@ The unified `flux2` package provides the version-aware entrypoints for generatio
   - Quantizes `8` double blocks and `24` single blocks for `9b`
   - Saves `<root>/<model>/model/transformer/<variant>/<method>.safetensors`, creating that output directory if needed
 - Examples
-  - `python -m flux2.denoiser.quant --root "/iml_root" --version 4b --variant base --method q6-mini`
+  - `python -m flux2.denoiser.quant --root "/root" --version 4b --variant base --method q6-mini`
 - Useful args
   - `--root`
   - `--version`
@@ -671,9 +671,9 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - Never copy the text encoder or denoiser weight shards
   - Skip a file that is already in the target with the same size. Raise `FileNotFoundError` if a listed file is missing
 - Examples
-  - `python -m flux3.text_encoder.copy_files --root "/iml_root" --input "/models/Flux 3 Image Klein/text_encoder"`
-  - `python -m flux3.denoiser.copy_files --root "/iml_root" --input "/models/Flux 3 Image Klein/transformer"`
-  - `python -m flux3.vae.copy_files --root "/iml_root" --input "/models/Flux 3 Image Klein/vae"`
+  - `python -m flux3.text_encoder.copy_files --root "/root" --input "/models/Flux 3 Image Klein/text_encoder"`
+  - `python -m flux3.denoiser.copy_files --root "/root" --input "/models/Flux 3 Image Klein/transformer"`
+  - `python -m flux3.vae.copy_files --root "/root" --input "/models/Flux 3 Image Klein/vae"`
 - Useful args
   - `--root`
   - `--input`
@@ -691,7 +691,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - Saves `<root>/flux3/model/transformer/<variant>/<method>.safetensors`
   - `--output` replaces the project hierarchy and saves `<output>/<variant>/<method>.safetensors`, so any folder can hold the quant file. Give `--input` with it, because there is no root to default to
 - Examples
-  - `python -m flux3.denoiser.quant --root "/iml_root" --input "/models/Flux 3 Image Klein/transformer/distill" --variant distill --method q6-mini`
+  - `python -m flux3.denoiser.quant --root "/root" --input "/models/Flux 3 Image Klein/transformer/distill" --variant distill --method q6-mini`
   - `python -m flux3.denoiser.quant --output "/quant_out/flux3" --input "/models/Flux 3 Image Klein/transformer/distill" --variant distill --method q6-max`
 - Useful args
   - `--root`, or `--output` (give exactly one)
@@ -708,7 +708,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--input` is optional; it defaults to `<root>/flux3/model/text_encoder`
   - Saves `<root>/flux3/model/text_encoder/<method>.safetensors`
 - Examples
-  - `python -m flux3.text_encoder.quant --root "/iml_root" --input "/models/Flux 3 Image Klein/text_encoder" --method q8-mini`
+  - `python -m flux3.text_encoder.quant --root "/root" --input "/models/Flux 3 Image Klein/text_encoder" --method q8-mini`
 - Useful args
   - `--root`
   - `--input`
@@ -731,11 +731,11 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - The denoiser runs its block activations in fp16. The residual streams, the text stream, the norms, the modulation linears, `context_embedder`, and the output projection stay in fp32
   - The VAE runs in fp32, the dtype of the shipped file, for both encode and decode. Nothing in `AutoencoderKLFlux2` is listed in `_keep_in_fp32_modules`, so no cast is required by diffusers
 - Examples
-  - `python -m flux3.gen --root "/iml_root" --prompt "a cat holding a sign that says hello world"`
-  - `python -m flux3.gen --root "/iml_root" --prompt-file "/data/prompts/ballet.txt" --width 864 --height 1280`
-  - `python -m flux3.gen --root "/iml_root" --base --steps 30 --negative-prompt "blurry"`
-  - `python -m flux3.gen --root "/iml_root" --images "/data/ref.png" --prompt "same character, new pose"`
-  - `python -m flux3.gen --root "/iml_root" --denoiser-dir "/quant_out/flux3" --denoiser-quant-method q6-max --prompt "a cat"`
+  - `python -m flux3.gen --root "/root" --prompt "a cat holding a sign that says hello world"`
+  - `python -m flux3.gen --root "/root" --prompt-file "/data/prompts/ballet.txt" --width 864 --height 1280`
+  - `python -m flux3.gen --root "/root" --base --steps 30 --negative-prompt "blurry"`
+  - `python -m flux3.gen --root "/root" --images "/data/ref.png" --prompt "same character, new pose"`
+  - `python -m flux3.gen --root "/root" --denoiser-dir "/quant_out/flux3" --denoiser-quant-method q6-max --prompt "a cat"`
 - Useful args
   - `--root`
   - `--prompt`
@@ -775,8 +775,8 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - The checkpoints load with `flux3.gen --loras`
   - Runs the same fp16 block activations and fp32 residual streams as `flux3.gen`, so a LoRA trains and renders on the same path
 - Examples
-  - `python -m flux3.train.main --root "/iml_root" --project "/data/flux3_dataset" --trigger "TOK"`
-  - `python -m flux3.train.main --root "/iml_root" --project "/data/flux3_dataset" --trigger "TOK" --resume --steps 2048`
+  - `python -m flux3.train.main --root "/root" --project "/data/flux3_dataset" --trigger "TOK"`
+  - `python -m flux3.train.main --root "/root" --project "/data/flux3_dataset" --trigger "TOK" --resume --steps 2048`
 - Useful args
   - `--root`
   - `--project`
@@ -814,8 +814,8 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--stream-denoiser` streams the quantized weights from pinned host memory, one layer at a time
   - `--max-temp` sleeps between denoise steps to hold the GPU under a temperature. The band carries across checkpoints, so a long render run cools the same way `flux3.train.main` does
 - Examples
-  - `python -m flux3.sample --root "/iml_root" --project "/data/flux3_dataset" --denoiser-quant-method q4 --sample-indices "1,2"`
-  - `python -m flux3.sample --root "/iml_root" --project "/data/flux3_dataset" --prompt "TOK on a beach" --steps 30`
+  - `python -m flux3.sample --root "/root" --project "/data/flux3_dataset" --denoiser-quant-method q4 --sample-indices "1,2"`
+  - `python -m flux3.sample --root "/root" --project "/data/flux3_dataset" --prompt "TOK on a beach" --steps 30`
 - Useful args
   - `--root`
   - `--project`
@@ -871,9 +871,9 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
   - Never copy the text encoder or denoiser weight shards
   - Skip a file that is already in the target with the same size. Raise `FileNotFoundError` if a listed file is missing
 - Examples
-  - `python -m krea_2.text_encoder.copy_files --root "/iml_root" --input "/models/Krea 2/text_encoder" --tokenizer "/models/Krea 2/tokenizer"`
-  - `python -m krea_2.denoiser.copy_files --root "/iml_root" --input "/models/Krea 2/transformer"`
-  - `python -m krea_2.vae.copy_files --root "/iml_root" --input "/models/Krea 2/vae"`
+  - `python -m krea_2.text_encoder.copy_files --root "/root" --input "/models/Krea 2/text_encoder" --tokenizer "/models/Krea 2/tokenizer"`
+  - `python -m krea_2.denoiser.copy_files --root "/root" --input "/models/Krea 2/transformer"`
+  - `python -m krea_2.vae.copy_files --root "/root" --input "/models/Krea 2/vae"`
 - Useful args
   - `--root`
   - `--input`
@@ -886,7 +886,7 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
   - `--variant` is required, so a raw run cannot overwrite turbo
   - Default method: `q6-mini`
 - Examples
-  - `python -m krea_2.denoiser.quant --root "/iml_root" --input "/models/Krea 2/transformer/turbo" --variant turbo --method q6-mini`
+  - `python -m krea_2.denoiser.quant --root "/root" --input "/models/Krea 2/transformer/turbo" --variant turbo --method q6-mini`
 - Useful args
   - `--root`
   - `--input`
@@ -901,7 +901,7 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
   - Saves `<root>/krea_2/model/text_encoder/<method>.safetensors`
   - Default method: `q8-mini`
 - Examples
-  - `python -m krea_2.text_encoder.quant --root "/iml_root" --input "/models/Krea 2/text_encoder" --method q8-mini`
+  - `python -m krea_2.text_encoder.quant --root "/root" --input "/models/Krea 2/text_encoder" --method q8-mini`
 - Useful args
   - `--root`
   - `--input`
@@ -920,9 +920,9 @@ Krea 2 runs the Qwen3-VL-4B language model as the text encoder and the Qwen-Imag
   - `--vae-dtype {fp32,fp16}` sets the VAE compute dtype. Default: `fp32`
   - On a 6 GB GPU, use `--stream-denoiser` at 1024, or generate at 512
 - Examples
-  - `python -m krea_2.gen --root "/iml_root" --prompt "a red fox in the snow" --stream-denoiser`
-  - `python -m krea_2.gen --root "/iml_root" --width 512 --height 512 --steps 8`
-  - `python -m krea_2.gen --root "/iml_root" --raw --prompt "a red fox in the snow" --negative-prompt "blurry"`
+  - `python -m krea_2.gen --root "/root" --prompt "a red fox in the snow" --stream-denoiser`
+  - `python -m krea_2.gen --root "/root" --width 512 --height 512 --steps 8`
+  - `python -m krea_2.gen --root "/root" --raw --prompt "a red fox in the snow" --negative-prompt "blurry"`
 - Useful args
   - `--root`
   - `--prompt`
@@ -979,9 +979,9 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - Never copy the text encoder or denoiser weight shards
   - Skip a file that is already in the target with the same size. Raise `FileNotFoundError` if a listed file is missing
 - Examples
-  - `python -m qwen_2.text_encoder.copy_files --root "/iml_root" --input "/models/Qwen Image 2.1/text_encoder" --processor "/models/Qwen Image 2.1/processor"`
-  - `python -m qwen_2.denoiser.copy_files --root "/iml_root" --input "/models/Qwen Image 2.1/transformer"`
-  - `python -m qwen_2.vae.copy_files --root "/iml_root" --input "/models/Qwen Image 2.1/vae"`
+  - `python -m qwen_2.text_encoder.copy_files --root "/root" --input "/models/Qwen Image 2.1/text_encoder" --processor "/models/Qwen Image 2.1/processor"`
+  - `python -m qwen_2.denoiser.copy_files --root "/root" --input "/models/Qwen Image 2.1/transformer"`
+  - `python -m qwen_2.vae.copy_files --root "/root" --input "/models/Qwen Image 2.1/vae"`
 - Useful args
   - `--root`
   - `--input`
@@ -998,7 +998,7 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - Default method: `q6-mini`, 5.24 GB. `q5-mini` gives 4.43 GB and runs resident at 1024 on a 6 GB card (sizes measured at the old nano presets; re-measure after re-quantizing)
   - `--denoiser-quant-method fp16`, `bf16`, or `fp32` skips quantization and reads the original shards from the same folder, cast to that dtype
 - Examples
-  - `python -m qwen_2.denoiser.quant --root "/iml_root" --input "/models/Qwen Image 2.1/transformer/Turbo" --variant turbo --method q5-mini`
+  - `python -m qwen_2.denoiser.quant --root "/root" --input "/models/Qwen Image 2.1/transformer/Turbo" --variant turbo --method q5-mini`
   - `python -m qwen_2.denoiser.quant --output "/quant_out/qwen2" --input "/models/Qwen Image 2.1/transformer/Turbo" --variant turbo --method q4`
 - Useful args
   - `--root`, or `--output` (give exactly one)
@@ -1017,7 +1017,7 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - Default method: `q8-mini`, 7.99 GB. `q6-mini` is slightly larger than the 6.85 GB measured at the old `sym-med-nano`, and is what the 6 GB commands below use; re-measure after re-quantizing
   - `--text-quant-method fp16`, `bf16`, or `fp32` skips quantization and reads `model.safetensors` from the same folder, cast to that dtype
 - Examples
-  - `python -m qwen_2.text_encoder.quant --root "/iml_root" --input "/models/Qwen Image 2.1/text_encoder" --method q6-mini`
+  - `python -m qwen_2.text_encoder.quant --root "/root" --input "/models/Qwen Image 2.1/text_encoder" --method q6-mini`
 - Useful args
   - `--root`
   - `--input`
@@ -1039,9 +1039,9 @@ Reference sizes: text encoder 6.85 GB at `sym-med-nano`, denoiser 4.43 GB at `af
   - Width and height round up to a multiple of 32
 - Measured on a 6 GB card at the old `sym-med-nano` text encoder and `aff-high-nano` denoiser, which the current `q6-mini` and `q5-mini` presets replace: at 1024, 47.5 s per step and about 7 minutes in total, with the text encoder streamed and the denoiser resident. At 512, 14.7 s per step. Streaming the denoiser adds about 27% to the step time, so stream it only when the quant file does not fit
 - Examples
-  - `python -m qwen_2.gen --root "/iml_root" --prompt "a red fox in fresh snow, morning light"`
-  - `python -m qwen_2.gen --root "/iml_root" --prompt "a red fox in fresh snow" --width 512 --height 512 --stream-text-encoder --stream-denoiser`
-  - `python -m qwen_2.gen --root "/iml_root" --prompt "a red fox in fresh snow" --variant base --guidance-scale 4.0 --negative-prompt "blurry"`
+  - `python -m qwen_2.gen --root "/root" --prompt "a red fox in fresh snow, morning light"`
+  - `python -m qwen_2.gen --root "/root" --prompt "a red fox in fresh snow" --width 512 --height 512 --stream-text-encoder --stream-denoiser`
+  - `python -m qwen_2.gen --root "/root" --prompt "a red fox in fresh snow" --variant base --guidance-scale 4.0 --negative-prompt "blurry"`
 - Useful args
   - `--root`
   - `--prompt`, or `--prompt-file` (give exactly one)
@@ -1090,8 +1090,8 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Fails when the model folder is not empty, unless `--overwrite` is set
   - CUDA-only runtime; exits if CUDA is unavailable
 - Examples
-  - `python -m sdxl.denoiser.quant --input "/models/Illustrious-XL-v1.0.safetensors" --root "/iml_root" --name illustrious`
-  - `python -m sdxl.denoiser.quant --input "/models/Illustrious-XL-v1.0.safetensors" --root "/iml_root" --name illustrious --method q6 --keep-fp16`
+  - `python -m sdxl.denoiser.quant --input "/models/Illustrious-XL-v1.0.safetensors" --root "/root" --name illustrious`
+  - `python -m sdxl.denoiser.quant --input "/models/Illustrious-XL-v1.0.safetensors" --root "/root" --name illustrious --method q6 --keep-fp16`
 - Useful args
   - `--input`
   - `--root`, `--name`
@@ -1113,11 +1113,11 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Decodes the VAE with tiling
   - CUDA-only runtime; exits if CUDA is unavailable
 - Examples
-  - `python -m sdxl.gen --root "/iml_root" --prompt "a cat holding a sign that says hello world"`
-  - `python -m sdxl.gen --root "/iml_root" --width 832 --height 1216 --steps 30`
-  - `python -m sdxl.gen --root "/iml_root" --no-quant`
-  - `python -m sdxl.gen --root "/iml_root" --loras "/models/loras/style.safetensors:1.0"`
-  - `python -m sdxl.gen --root "/iml_root" --loras "/models/loras/person.safetensors:1.0,/models/loras/style.safetensors:0.6"`
+  - `python -m sdxl.gen --root "/root" --prompt "a cat holding a sign that says hello world"`
+  - `python -m sdxl.gen --root "/root" --width 832 --height 1216 --steps 30`
+  - `python -m sdxl.gen --root "/root" --no-quant`
+  - `python -m sdxl.gen --root "/root" --loras "/models/loras/style.safetensors:1.0"`
+  - `python -m sdxl.gen --root "/root" --loras "/models/loras/person.safetensors:1.0,/models/loras/style.safetensors:0.6"`
 - Useful args
   - `--root`
   - `--name`
@@ -1153,10 +1153,10 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - The output loads straight into `sdxl.gen --loras`
   - CUDA-only runtime; exits if CUDA is unavailable
 - Examples
-  - `python -m sdxl.train.main --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --cache-images --cache-text`
-  - `python -m sdxl.train.main --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --steps 512 --rank 16 --alpha 8`
-  - `python -m sdxl.train.main --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --text-dropout 0.1 --trigger niji --cache-text`
-  - `python -m sdxl.train.main --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --resume`
+  - `python -m sdxl.train.main --root "/root" --project "/root/sdxl/loras/niji" --cache-images --cache-text`
+  - `python -m sdxl.train.main --root "/root" --project "/root/sdxl/loras/niji" --steps 512 --rank 16 --alpha 8`
+  - `python -m sdxl.train.main --root "/root" --project "/root/sdxl/loras/niji" --text-dropout 0.1 --trigger niji --cache-text`
+  - `python -m sdxl.train.main --root "/root" --project "/root/sdxl/loras/niji" --resume`
 - Useful args
   - `--root`, `--name`, `--project`
   - `--steps`, `--lr`, `--seed`
@@ -1183,9 +1183,9 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
   - Writes the checkpoint, step, seed, prompt, and sampler settings into the PNG under the `sdxl` key as JSON
   - `--stream-denoiser` keeps the quantized weights in pinned host memory and copies each layer to the GPU for its own multiply
 - Examples
-  - `python -m sdxl.sample --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --sample-indices "1,2,3"`
-  - `python -m sdxl.sample --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --start 256 --steps 30`
-  - `python -m sdxl.sample --root "/iml_root" --project "/iml_root/sdxl/loras/niji" --prompt "niji on a beach"`
+  - `python -m sdxl.sample --root "/root" --project "/root/sdxl/loras/niji" --sample-indices "1,2,3"`
+  - `python -m sdxl.sample --root "/root" --project "/root/sdxl/loras/niji" --start 256 --steps 30`
+  - `python -m sdxl.sample --root "/root" --project "/root/sdxl/loras/niji" --prompt "niji on a beach"`
 - Useful args
   - `--root`, `--name`, `--project`
   - `--prompt`, `--width`, `--height`

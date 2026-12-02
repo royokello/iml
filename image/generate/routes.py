@@ -16,7 +16,7 @@ from .quant_scan import scan_denoiser, scan_text_encoder
 
 
 def _entry_from_metadata(meta: dict, outputs: list[str]) -> dict[str, Any]:
-    iml = meta.get("iml_generate", {})
+    iml = meta.get("omlkit", {})
     return {
         "id": iml.get("job_id", ""),
         "job_id": iml.get("job_id", ""),
@@ -65,7 +65,7 @@ def _scan_lora_checkpoints(root_dir: Path, model_type: str, version: str | None)
 def _read_png_metadata(png_path: Path) -> dict | None:
     try:
         with Image.open(png_path) as img:
-            raw = img.text.get("iml_generate")
+            raw = img.text.get("omlkit")
         if not raw:
             return None
         return json.loads(raw)
@@ -85,7 +85,7 @@ def _job_history_entries(root: Path, limit: int = 50) -> list[dict[str, Any]]:
         meta = _read_png_metadata(png)
         if meta is None:
             continue
-        job_id = meta.get("iml_generate", {}).get("job_id", "")
+        job_id = meta.get("omlkit", {}).get("job_id", "")
         if not job_id or job_id in groups:
             continue
         groups[job_id] = {"meta": meta, "pngs": [str(png.as_posix())]}
@@ -106,7 +106,7 @@ def _job_history_entry(root: Path, job_id: str) -> dict[str, Any] | None:
         m = _read_png_metadata(png)
         if m is None:
             continue
-        if m.get("iml_generate", {}).get("job_id") == job_id:
+        if m.get("omlkit", {}).get("job_id") == job_id:
             found.append(png)
             meta = m
     if not found or meta is None:
