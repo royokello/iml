@@ -20,7 +20,7 @@ from flux3.config import SCHEDULER_SHIFT, resolve_model_root
 from flux3.denoiser.loader import load_flux3_denoiser
 from flux3.lora.config import FLUX3_LORA_ALPHA, FLUX3_LORA_RANK, FLUX3_LORA_TARGETS
 from flux3.models.denoiser.precision import COMPUTE_DTYPE
-from flux3.train.dataset import Flux3Dataset
+from flux3.train.sources import create_flux3_dataset
 from utils.format import format_duration
 from utils.quant.streaming import move_unstreamed_modules_to
 from utils.thermal import ThermalGovernor
@@ -40,13 +40,6 @@ def sample_sigma(uniform: torch.Tensor) -> torch.Tensor:
         `shift * u / (1 + (shift - 1) * u)` with the Flux 3 shift.
     """
     return SCHEDULER_SHIFT * uniform / (1 + (SCHEDULER_SHIFT - 1) * uniform)
-
-
-def _epoch_order(dataset_size: int, shuffle: bool, seed: int, epoch: int) -> list[int]:
-    if not shuffle:
-        return list(range(dataset_size))
-    generator = torch.Generator("cpu").manual_seed(seed + epoch)
-    return torch.randperm(dataset_size, generator=generator).tolist()
 
 
 def main(
@@ -77,6 +70,10 @@ def main(
     stream_denoiser: bool = False,
     max_temp_c: int | None = None,
     temp_poll_s: float = 4.0,
+    sources_dir: Path | None = None,
+    target_script: str | None = None,
+    ref_script: str | None = None,
+    cache_location: str = "memory",
 ) -> None:
     print("Training Started ...")
     print(f"  * seed: {seed}")
@@ -140,28 +137,34 @@ def main(
         return
 
     # LOAD DATASET
-    dataset = Flux3Dataset(
+    sources_dirpath = Path(sources_dir) if sources_dir is not None else Path(project_dir) / "images"
+    dataset = create_flux3_dataset(
         model_root,
         text_quant,
-        Path(project_dir) / "images",
+        sources_dirpath,
         trigger,
         target_resolution,
         reference_resolution,
+        target_script=target_script,
+        ref_script=ref_script,
         cache_text=cache_text,
         cache_images=cache_images,
+        cache_location=cache_location,
         target_upscale=target_upscale,
         ref_upscale=ref_upscale,
+        shuffle=shuffle,
+        seed=seed,
         max_length=max_length,
     )
-    dataset_size = len(dataset.target_latents)
+    dataset_size = len(dataset)
     if dataset_size == 0:
         raise ValueError("Training dataset has no target image latents.")
 
+    current_epoch = current_step // dataset_size + 1
+    first_sample_index = current_step % dataset_size
+
     if ma_windows is None:
         ma_windows = _parse_ma_windows(f"{dataset_size},{checkpoint_steps}")
-
-    current_epoch = (current_step // dataset_size) + 1
-    first_sample_index = current_step % dataset_size
 
     # LOAD TRANSFORMER
     denoiser_load_start = time.perf_counter()
@@ -299,26 +302,24 @@ def main(
 
     while current_step < steps:
 
-        epoch_order = _epoch_order(dataset_size, shuffle, seed, current_epoch)
-
-        for sample_index in epoch_order[first_sample_index:]:
+        for current_position, sample in enumerate(
+            dataset.iter_epoch(current_epoch, first_sample_index), start=first_sample_index
+        ):
 
             sample_start = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)
 
-            text_embedding = dataset.text_embeddings[sample_index]
-            if text_embedding is None:
-                text_embedding = dataset.trigger_embedding
+            text_embedding = sample.prompt
             prompt_embeds = text_embedding[0].unsqueeze(0).to("cuda", torch.bfloat16)
             text_ids = text_embedding[1].to("cuda")
 
-            target_tokens, target_ids = dataset.target_latents[sample_index]
+            target_tokens, target_ids = sample.target
             x0 = target_tokens.unsqueeze(0).to("cuda", torch.float32)
             img_ids = target_ids.to("cuda")
 
             cond = None
             cond_ids = None
-            ref_latents = dataset.ref_latents[sample_index]
+            ref_latents = sample.refs
             if ref_latents is not None:
                 cond = ref_latents[0].unsqueeze(0).to("cuda", COMPUTE_DTYPE)
                 cond_ids = ref_latents[1].to("cuda")
@@ -370,8 +371,8 @@ def main(
             pending_loss_logs.append((
                 current_step,
                 current_epoch,
-                sample_index + 1,
-                dataset.sample_names[sample_index],
+                current_position + 1,
+                sample.name,
                 learning_rate,
                 loss.detach(),
                 grad_norm.detach(),
@@ -448,6 +449,34 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--cache-text", action="store_true")
     parser.add_argument("--cache-images", action="store_true")
+    parser.add_argument(
+        "--cache-location",
+        dest="cache_location",
+        choices=("memory", "storage"),
+        default="memory",
+        help="Where encoded caches live. Memory keeps them in the process; storage also writes files (default: memory).",
+    )
+    parser.add_argument(
+        "--sources-dir",
+        dest="sources_dir",
+        type=Path,
+        default=None,
+        help="Folder with images and zipped albums. Default: <project>/images.",
+    )
+    parser.add_argument(
+        "--target-script",
+        dest="target_script",
+        type=str,
+        default=None,
+        help='Target script path or a name under dataset/scripts. Default: "default".',
+    )
+    parser.add_argument(
+        "--ref-script",
+        dest="ref_script",
+        type=str,
+        default=None,
+        help="Ref script path or a name under dataset/scripts. Default: the target script.",
+    )
     parser.add_argument(
         "--shuffle",
         action="store_true",
@@ -559,6 +588,10 @@ if __name__ == "__main__":
         stream_denoiser=args.stream_denoiser,
         max_temp_c=args.max_temp_c,
         temp_poll_s=args.temp_poll_s,
+        sources_dir=args.sources_dir,
+        target_script=args.target_script,
+        ref_script=args.ref_script,
+        cache_location=args.cache_location,
     )
 
     print(f"  * training done in {time.perf_counter() - training_start:.3f}s")

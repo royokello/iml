@@ -760,15 +760,18 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
 #### `flux3.train.main`
 - Features
   - Trains a LoRA on the Flux 3 Klein base denoiser. CUDA-only
-  - Uses `--project` as the dataset and run folder. The layout is the same as `flux2.train.main`
+  - Uses `--project` as the dataset and run folder. The default layout is the same as `flux2.train.main`
     - Targets: `<project>/images/<name>.<ext>`. Captions: `<name>.txt`
     - References: `<project>/images/<name>/<ref>.<ext>`
+  - `--sources-dir` replaces `<project>/images`. It accepts images, `*.zip` albums, or both. Each zip member is one source named `<zip stem>/<member stem>`
+  - `--target-script` and `--ref-script` take a Python file, or a name under `dataset/scripts/`, that defines `create_target(source, image)` and `create_refs(source, image)`. Each returns an image, or a list of images or paths; `None` from `create_target` skips the source
   - Samples are sorted by name. A target or reference below its resolution is skipped, unless `--target-upscale` or `--ref-upscale` is set
   - A sample without a caption uses the `--trigger` text
   - Samples sigma with the Flux 3 shift (6.93). Stops with an error when the loss or the gradient is inf or NaN
   - Writes LoRA checkpoints to `<project>/models/<step>.safetensors`, the step log to `<project>/models/steps.csv`, and the loss plot to `<project>/models/loss.png`
+  - Delete `<project>/models/steps.csv` before a fresh run, or use `--resume`
   - Delete `<project>/models/stop.txt` to stop cleanly after the current step
-  - `--cache-images` and `--cache-text` read and write caches next to the images. The cache names carry a `flux3` tag, so Flux 2 caches stay untouched
+  - `--cache-images` and `--cache-text` enable caches. `--cache-location memory` (default) keeps them in the process only; `storage` also writes them next to the images, with a `flux3` tag. Zip member caches go in `<zip stem>.cache/` beside the album. Editing a script does not invalidate its old image caches; delete them or change `--cache-location`. Latents are encoded on the GPU when `--cache-images` is set and on the CPU otherwise
   - `--text-quant` and `--denoiser-quant` pick a saved quant file. `bf16` reads the unquantized bf16 weights
   - `--stream-denoiser` keeps the quantized weights in pinned host memory and copies each layer onto the GPU for its own multiply. It leaves gradient checkpointing on
   - `--max-temp` sleeps between steps to hold the GPU under a temperature. The cooldown depth is the measured rise of the previous burst, so it adapts to the machine
@@ -777,17 +780,20 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
 - Examples
   - `python -m flux3.train.main --root "/root" --project "/data/flux3_dataset" --trigger "TOK"`
   - `python -m flux3.train.main --root "/root" --project "/data/flux3_dataset" --trigger "TOK" --resume --steps 2048`
+  - `python -m flux3.train.main --root "/root" --project "/data/flux3_run" --sources-dir "/data/albums" --target-script "crop" --trigger "TOK" --shuffle`
 - Useful args
   - `--root`
   - `--project`
   - `--trigger`
+  - `--sources-dir` (default: `<project>/images`)
+  - `--target-script`, `--ref-script` (default: `dataset/scripts/default.py`)
   - `--steps` (default: `1024`)
   - `--resume`
   - `--model` (LoRA start checkpoint)
   - `--text-quant` (default: `q8-mini`)
   - `--denoiser-quant` (default: `q6-mini`)
   - `--stream-denoiser`
-  - `--cache-text`, `--cache-images`
+  - `--cache-text`, `--cache-images`, `--cache-location {memory,storage}` (default: `memory`)
   - `--rank`, `--alpha` (default: `32`, `32`)
   - `--target-res`, `--ref-res` (default: `512`, `512`)
   - `--target-upscale`, `--ref-upscale`
