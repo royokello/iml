@@ -392,14 +392,14 @@ A Flask-based web interface for finding and exporting near-duplicate images usin
   - Saves the original full frame in each folder. It never writes a crop.
   - Writes `_scores.csv` with the score, margin, and matched box of every frame, plus `_preview/<character>.jpg`
 - Usage
-  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --ref "woman=D:/work/woman.jpg"`
-  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --ref "woman=D:/work/woman_front.jpg" --ref "woman=D:/work/woman_profile.jpg" --ref "man=D:/work/man.jpg"`
-  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --refs '"D:/work/w1.jpg", "D:/work/w2.jpg"' --name woman`
-  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/out" --ref "woman=D:/work/woman.jpg" --limit 20 --preview 20`
+  - `python -m video.character -i "data/video/ep01.mp4" -o "data/work/characters" --ref "woman=data/work/woman.jpg"`
+  - `python -m video.character -i "data/video/ep01.mp4" -o "data/work/characters" --ref "woman=data/work/woman_front.jpg" --ref "woman=data/work/woman_profile.jpg" --ref "man=data/work/man.jpg"`
+  - `python -m video.character -i "data/video/ep01.mp4" -o "data/work/characters" --refs '"data/work/w1.jpg", "data/work/w2.jpg"' --name woman`
+  - `python -m video.character -i "data/video/ep01.mp4" -o "data/work/out" --ref "woman=data/work/woman.jpg" --limit 20 --preview 20`
 - Notes
   - `--ref NAME=PATH` is repeatable. Repeat the same name to add more crops of one character.
   - `--refs` takes comma-separated or space-separated paths, each optionally quoted. All of them belong to `--name` (default `character`).
-  - `--face-models` defaults to `D:/Models/opencv-face` and must hold `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx`.
+  - `--face-models` defaults to `data/models/opencv-face` and must hold `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx`.
   - `--threshold` defaults to 0.40 for faces. Raise it to reject weak matches; lower it to keep more.
   - `--clean` deletes PNGs in the character folders before writing, so a rerun does not keep stale frames.
   - `--crop-face` saves the matched face crop instead of the full frame; `--crop-scale` (default 2.5) sizes the crop as a multiple of the face box, centered on it. With several faces in one frame the names get `_f0`, `_f1` suffixes.
@@ -1289,7 +1289,7 @@ The `manager` package runs one GPU host process that turns each `gen` into a cha
   flux3/model/          the q8 text encoder, the VAE, and the q4-max denoisers
   flux3/loras/<project> the training projects
   flux3/output/         the gen outputs
-  dig/<dataset>         the source images
+  data/<dataset>        the source images
   manager/jobs/         active and completed job folders, and the queue index
   .manager/             staging and absolute LoRA imports
 ```
@@ -1322,19 +1322,19 @@ Every job path may be relative to the root or absolute. A reference image is lin
   - `serve` requeues an interrupted stage, clears the hot promotion of the previous run, and removes completed folders older than 7 days. After a restart the queue starts with vae stages, then te, then denoise
   - `--max-temp` holds the GPU under a temperature by cooling between denoise steps, the same guard as `flux3.gen`. The cooldown depth is the measured rise of the previous burst. It is off by default and the dashboard edits it live
   - `watch` opens the SSH tunnel and starts the sync agent; `agent` runs only the agent
-  - The agent reads its dataset tree from `--local-root`, relative to `dig/<dataset>` paths
+  - The agent reads its dataset tree from `--local-root`, relative to `data/<dataset>` paths
   - `status`, `jobs`, `submit`, `cancel`, `logs`, `push`, and `pull` talk to the host over the tunnel
 - Examples
-  - `python -m manager.main serve --root "C:/IML"`
-  - `python -m manager.main serve --config "C:/IML/manager.json"`
-  - `python -m manager.main serve --root "C:/IML" --cache "te-q8, vae, distill-q4-max"`
-  - `python -m manager.main serve --root "C:/IML" --max-temp 80`
-  - `python -m manager.main watch --host box --local-root "C:/IML"`
-  - `python -m manager.main agent --host box --local-root "C:/IML"`
+  - `python -m manager.main serve --root "data/iml"`
+  - `python -m manager.main serve --config "data/iml/manager.json"`
+  - `python -m manager.main serve --root "data/iml" --cache "te-q8, vae, distill-q4-max"`
+  - `python -m manager.main serve --root "data/iml" --max-temp 80`
+  - `python -m manager.main watch --host box --local-root "data/iml"`
+  - `python -m manager.main agent --host box --local-root "data/iml"`
   - `python -m manager.main status --host box`
   - `python -m manager.main submit job.json --host box`
-  - `python -m manager.main push "D:/datasets/example" example --host box`
-  - `python -m manager.main pull "dig/example" "D:/datasets/example" --host box`
+  - `python -m manager.main push "data/datasets/example" example --host box`
+  - `python -m manager.main pull "data/example" "data/datasets/example" --host box`
 - Useful args
   - Host: `--root`, `--config`, the five `--max-*-jobs` limits, `--cache`, `--max-temp`, and `--temp-poll` on `serve`
   - Client: `--host`, `--port`, or `--config` with a TOML file

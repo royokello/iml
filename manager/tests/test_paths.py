@@ -17,9 +17,9 @@ class PathTests(unittest.TestCase):
         self.root.mkdir()
 
     def test_relative_resolves_under_root(self):
-        (self.root / "dig" / "example").mkdir(parents=True)
-        result = resolve_under(self.root, "dig/example")
-        self.assertEqual(result, (self.root / "dig" / "example").resolve())
+        (self.root / "data" / "example").mkdir(parents=True)
+        result = resolve_under(self.root, "data/example")
+        self.assertEqual(result, (self.root / "data" / "example").resolve())
 
     def test_backslash_is_normalized(self):
         (self.root / "flux3" / "loras").mkdir(parents=True)

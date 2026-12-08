@@ -411,7 +411,7 @@ if __name__ == "__main__":
 
 def test_cancel_drops_pending_requests(self):
     manager, _ = self.make()
-    job = queue.submit(manager, "gen", self.gen(images=["dig/missing.png"]))
+    job = queue.submit(manager, "gen", self.gen(images=["data/missing.png"]))
     chains.advance(manager, job)
     te = store.read(manager, job.plan[0]["job"])
     te.state = State.DONE

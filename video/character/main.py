@@ -40,7 +40,7 @@ from video.character.refs import (
 from video.character.report import write_preview, write_scores
 
 DEFAULT_ENCODER = "facebook/dinov2-base"
-DEFAULT_FACE_MODELS = "D:/Models/opencv-face"
+DEFAULT_FACE_MODELS = "data/models/opencv-face"
 VIDEO_EXTS: frozenset[str] = frozenset(
     {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
 )

@@ -13,7 +13,7 @@ from utils.seed import image_seed
 class PlanTest(unittest.TestCase):
     spec = {
         "prompt": "a cat",
-        "images": ("C:/data/000269.jpg",),
+        "images": ("data/000269.jpg",),
         "ref_drop": (),
         "loras": (("flux3/loras/p/m.safetensors", 0.8),),
         "width": 512,
@@ -107,10 +107,10 @@ class AdvanceTest(ManagerTestCase):
 
     def test_the_handoff_prunes_the_vae_encode_files(self):
         manager, _ = self.make()
-        source = self.root / "dig" / "000269.png"
+        source = self.root / "data" / "000269.png"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"img")
-        job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+        job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
 
         chains.advance(manager, job)
         te_id = job.plan[0]["job"]
@@ -166,10 +166,10 @@ class AdvanceTest(ManagerTestCase):
 
     def test_denoise_receives_the_producer_files(self):
         manager, _ = self.make()
-        source = self.root / "dig" / "000269.png"
+        source = self.root / "data" / "000269.png"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"img")
-        job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+        job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
 
         chains.advance(manager, job)
         te_folder = store.dir_of(manager, job.plan[0]["job"])

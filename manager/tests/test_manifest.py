@@ -57,10 +57,10 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(any("bogus" in error for error in errors))
 
     def test_seed_is_deterministic(self):
-        first = derive_seed(7, "a cat", "dig/cat.png")
-        second = derive_seed(7, "a cat", "dig/cat.png")
+        first = derive_seed(7, "a cat", "data/cat.png")
+        second = derive_seed(7, "a cat", "data/cat.png")
         self.assertEqual(first, second)
-        self.assertNotEqual(first, derive_seed(7, "a dog", "dig/cat.png"))
+        self.assertNotEqual(first, derive_seed(7, "a dog", "data/cat.png"))
 
     def test_lora_mixture_parses(self):
         data = b'prompt,lora\nhello,"a.safetensors:0.8,b.safetensors"\n'

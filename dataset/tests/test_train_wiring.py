@@ -5,14 +5,14 @@ from unittest import mock
 from flux3.train import main as train_main
 
 
-BASE_ARGV = ["flux3.train.main", "--root", "D:/models", "--project", "D:/project", "--trigger", "a photo"]
+BASE_ARGV = ["flux3.train.main", "--root", "data/models", "--project", "data/project", "--trigger", "a photo"]
 
 
 class ParseArgsTest(unittest.TestCase):
     def test_dataset_flags_are_parsed(self) -> None:
         argv = [
             *BASE_ARGV,
-            "--sources-dir", "D:/sources",
+            "--sources-dir", "data/sources",
             "--target-script", "crop",
             "--ref-script", "default",
             "--cache-location", "storage",
@@ -20,7 +20,7 @@ class ParseArgsTest(unittest.TestCase):
         with mock.patch("sys.argv", argv):
             args = train_main.parse_args()
 
-        self.assertEqual(args.sources_dir, Path("D:/sources"))
+        self.assertEqual(args.sources_dir, Path("data/sources"))
         self.assertEqual(args.target_script, "crop")
         self.assertEqual(args.ref_script, "default")
         self.assertEqual(args.cache_location, "storage")

@@ -101,13 +101,13 @@ class SpecTests(unittest.TestCase):
     def test_inputs_of_gen_lists_loras_only(self):
         spec = parse_spec(
             "gen",
-            {"output": "a.png", "prompt": "x", "images": ["dig/a.png"], "loras": [["l/x.safetensors", 1.0]]},
+            {"output": "a.png", "prompt": "x", "images": ["data/a.png"], "loras": [["l/x.safetensors", 1.0]]},
         )
         self.assertEqual(inputs_of("gen", spec), ["l/x.safetensors"])
 
     def test_inputs_of_train_defaults_to_project_images(self):
-        spec = parse_spec("train", {"project": "dig/proj", "trigger": "tok"})
-        self.assertEqual(inputs_of("train", spec), ["dig/proj/images"])
+        spec = parse_spec("train", {"project": "data/proj", "trigger": "tok"})
+        self.assertEqual(inputs_of("train", spec), ["data/proj/images"])
 
 
 class RefDropTests(unittest.TestCase):

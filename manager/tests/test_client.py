@@ -18,7 +18,7 @@ class ClientTests(unittest.TestCase):
         )
 
     def test_push_argv(self):
-        argv = client.push_argv(Path("C:/IML/a.png"), "/data/IML", "_imports/a.png", "box")
+        argv = client.push_argv(Path("data/a.png"), "/data/IML", "_imports/a.png", "box")
         self.assertEqual(argv[-1], "box:/data/IML/_imports/a.png")
         self.assertIn("--partial", argv)
 
@@ -51,7 +51,7 @@ class ClientTests(unittest.TestCase):
         threads = client.watch(
             "box",
             5054,
-            "C:/datasets",
+            "data/datasets",
             runner=runner,
             agent_factory=lambda host, port, local_root: FakeAgent(),
             out=lambda text: None,
@@ -67,4 +67,4 @@ class ClientTests(unittest.TestCase):
 
     def test_push_rejects_traversal(self):
         with self.assertRaises(Exception):
-            client.push_argv(Path("C:/IML/a.png"), "/data/IML", "../../a.png", "box")
+            client.push_argv(Path("data/a.png"), "/data/IML", "../../a.png", "box")

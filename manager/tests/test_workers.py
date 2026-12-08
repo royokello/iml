@@ -195,7 +195,7 @@ if __name__ == "__main__":
 
 def test_loop_sleeps_when_the_coordinator_cannot_advance(self):
     manager, _ = self.make()
-    chain = queue.submit(manager, "gen", self.gen(images=["dig/missing.png"]))
+    chain = queue.submit(manager, "gen", self.gen(images=["data/missing.png"]))
     chains.advance(manager, chain)
     te = queue.admit(manager)
     queue.mark_waiting(manager, te.id)

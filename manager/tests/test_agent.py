@@ -42,11 +42,11 @@ class AgentTests(unittest.TestCase):
 
     def test_rsync_argv_shape(self):
         agent = Agent("http://api", FakeHttp([]), self.root)
-        (self.root / "dig").mkdir()
-        (self.root / "dig" / "a.png").write_bytes(b"x")
-        argv = agent.rsync_argv(self.root, "dig/a.png", Path("/data/.manager/staging/abc"), "box")
+        (self.root / "data").mkdir()
+        (self.root / "data" / "a.png").write_bytes(b"x")
+        argv = agent.rsync_argv(self.root, "data/a.png", Path("/data/.manager/staging/abc"), "box")
         self.assertEqual(argv[:5], ["rsync", "-a", "--partial", "--info=progress2", "--relative"])
-        self.assertEqual(argv[5], f"{self.root}/./dig/a.png")
+        self.assertEqual(argv[5], f"{self.root}/./data/a.png")
         self.assertEqual(argv[6], "box:/data/.manager/staging/abc/")
 
     def test_rsync_rejects_traversal(self):
@@ -55,10 +55,10 @@ class AgentTests(unittest.TestCase):
             agent.rsync_argv(self.root, "../outside.png", Path("/staging"), "box")
 
     def test_run_once_posts_manifest(self):
-        (self.root / "dig").mkdir()
-        (self.root / "dig" / "a.png").write_bytes(b"hello")
+        (self.root / "data").mkdir()
+        (self.root / "data" / "a.png").write_bytes(b"hello")
         http = FakeHttp(
-            [{"id": "r1", "relative": "dig/a.png", "staging": "/data/.manager/staging/r1"}]
+            [{"id": "r1", "relative": "data/a.png", "staging": "/data/.manager/staging/r1"}]
         )
         calls = []
 
@@ -69,7 +69,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(agent.run_once(), 1)
         self.assertEqual(len(calls), 1)
         self.assertEqual(http.posts[0][0], "http://api/api/artifacts/requests/r1")
-        self.assertEqual(http.posts[0][1]["files"][0]["path"], "dig/a.png")
+        self.assertEqual(http.posts[0][1]["files"][0]["path"], "data/a.png")
 
     def test_manifest_hashes_the_file(self):
         (self.root / "a.txt").write_bytes(b"hello")
@@ -79,13 +79,13 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(entry["sha256"], hashlib.sha256(b"hello").hexdigest())
 
     def test_manifest_walks_a_directory(self):
-        dataset = self.root / "dig" / "ds"
+        dataset = self.root / "data" / "ds"
         dataset.mkdir(parents=True)
         (dataset / "a.png").write_bytes(b"a")
         (dataset / "b.txt").write_bytes(b"b")
         agent = Agent("http://api", FakeHttp([]), self.root)
-        entries = agent.manifest_for(self.root, "dig/ds")
-        self.assertEqual([entry["path"] for entry in entries], ["dig/ds/a.png", "dig/ds/b.txt"])
+        entries = agent.manifest_for(self.root, "data/ds")
+        self.assertEqual([entry["path"] for entry in entries], ["data/ds/a.png", "data/ds/b.txt"])
         self.assertEqual(entries[0]["size"], 1)
 
     def test_run_once_places_an_absolute_source(self):

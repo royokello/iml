@@ -19,8 +19,8 @@ class StagingTests(ManagerTestCase):
 
     def test_request_creates_staging_dir(self):
         manager, _ = self.make()
-        entry = staging.request(manager, "dig/example")
-        self.assertTrue((staging.staging_path(manager, entry["id"]) / "dig").is_dir())
+        entry = staging.request(manager, "data/example")
+        self.assertTrue((staging.staging_path(manager, entry["id"]) / "data").is_dir())
         self.assertEqual(entry["state"], "pending")
 
     def test_request_carries_the_original_source(self):
@@ -42,54 +42,54 @@ class StagingTests(ManagerTestCase):
 
     def test_import_input_keeps_a_root_relative_path(self):
         manager, _ = self.make()
-        (self.root / "dig").mkdir()
-        (self.root / "dig" / "cat.png").write_bytes(b"cat")
-        self.assertEqual(staging.import_input(manager, "dig/cat.png"), "dig/cat.png")
+        (self.root / "data").mkdir()
+        (self.root / "data" / "cat.png").write_bytes(b"cat")
+        self.assertEqual(staging.import_input(manager, "data/cat.png"), "data/cat.png")
 
     def test_complete_moves_file_into_place(self):
         manager, _ = self.make()
-        entry = staging.request(manager, "dig/cat.png")
-        manifest = self.stage_file(manager, entry, "dig/cat.png", b"hello")
+        entry = staging.request(manager, "data/cat.png")
+        manifest = self.stage_file(manager, entry, "data/cat.png", b"hello")
         staging.complete(manager, entry["id"], [manifest])
-        self.assertEqual((self.root / "dig" / "cat.png").read_bytes(), b"hello")
-        self.assertTrue(staging.is_present(manager, "dig/cat.png"))
+        self.assertEqual((self.root / "data" / "cat.png").read_bytes(), b"hello")
+        self.assertTrue(staging.is_present(manager, "data/cat.png"))
         self.assertEqual(entry["state"], "done")
         self.assertFalse(staging.staging_path(manager, entry["id"]).exists())
 
     def test_sha_mismatch_fails_and_leaves_missing(self):
         manager, _ = self.make()
-        entry = staging.request(manager, "dig/cat.png")
-        manifest = self.stage_file(manager, entry, "dig/cat.png", b"hello")
+        entry = staging.request(manager, "data/cat.png")
+        manifest = self.stage_file(manager, entry, "data/cat.png", b"hello")
         manifest["sha256"] = "0" * 64
         with self.assertRaises(staging.StagingError):
             staging.complete(manager, entry["id"], [manifest])
         self.assertEqual(entry["state"], "pending")
         self.assertIn("sha256", entry["error"])
-        self.assertFalse((self.root / "dig" / "cat.png").exists())
+        self.assertFalse((self.root / "data" / "cat.png").exists())
 
     def test_complete_a_directory_manifest(self):
         manager, _ = self.make()
-        job = manager_submit_directory(manager, "dig/ds")
+        job = manager_submit_directory(manager, "data/ds")
         entry = staging.pending(manager)[0]
         entries = []
         for name, data in (("a.png", b"a"), ("b.txt", b"b")):
-            entries.append(self.stage_file(manager, entry, f"dig/ds/{name}", data))
+            entries.append(self.stage_file(manager, entry, f"data/ds/{name}", data))
         staging.complete(manager, entry["id"], entries)
-        self.assertEqual((self.root / "dig" / "ds" / "a.png").read_bytes(), b"a")
-        staging.on_artifact_done(manager, "dig/ds")
+        self.assertEqual((self.root / "data" / "ds" / "a.png").read_bytes(), b"a")
+        staging.on_artifact_done(manager, "data/ds")
         self.assertIs(job.state, State.QUEUED)
 
     def test_size_mismatch_fails(self):
         manager, _ = self.make()
-        entry = staging.request(manager, "dig/cat.png")
-        manifest = self.stage_file(manager, entry, "dig/cat.png", b"hello")
+        entry = staging.request(manager, "data/cat.png")
+        manifest = self.stage_file(manager, entry, "data/cat.png", b"hello")
         manifest["size"] = 99
         with self.assertRaises(staging.StagingError):
             staging.complete(manager, entry["id"], [manifest])
 
     def test_traversal_is_rejected(self):
         manager, _ = self.make()
-        entry = staging.request(manager, "dig/cat.png")
+        entry = staging.request(manager, "data/cat.png")
         with self.assertRaises(staging.StagingError):
             staging.complete(
                 manager, entry["id"], [{"path": "../evil", "size": 0, "sha256": ""}]
@@ -100,10 +100,10 @@ class StagingTests(ManagerTestCase):
         job = queue.submit(
             manager,
             "train",
-            {"project": "p", "trigger": "tok", "sources": "dig/cat.png"},
+            {"project": "p", "trigger": "tok", "sources": "data/cat.png"},
         )
         self.assertIs(job.state, State.WAITING)
-        self.assertEqual(job.missing, ["dig/cat.png"])
+        self.assertEqual(job.missing, ["data/cat.png"])
         self.assertEqual(len(staging.pending(manager)), 1)
         self.assertIsNone(queue.admit(manager))
 
@@ -112,12 +112,12 @@ class StagingTests(ManagerTestCase):
         job = queue.submit(
             manager,
             "train",
-            {"project": "p", "trigger": "tok", "sources": "dig/cat.png"},
+            {"project": "p", "trigger": "tok", "sources": "data/cat.png"},
         )
         entry = staging.pending(manager)[0]
-        manifest = self.stage_file(manager, entry, "dig/cat.png", b"hello")
+        manifest = self.stage_file(manager, entry, "data/cat.png", b"hello")
         staging.complete(manager, entry["id"], [manifest])
-        staging.on_artifact_done(manager, "dig/cat.png")
+        staging.on_artifact_done(manager, "data/cat.png")
         self.assertIs(job.state, State.QUEUED)
         self.assertIs(queue.admit(manager), job)
 
@@ -132,7 +132,7 @@ class StagingTests(ManagerTestCase):
 
     def test_missing_gen_ref_requests_the_stage_folder(self):
         manager, _ = self.make()
-        job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+        job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
         chains.advance(manager, job)
         te = store.read(manager, job.plan[0]["job"])
         te.state = State.DONE
@@ -161,7 +161,7 @@ class StagingTests(ManagerTestCase):
 
     def test_restart_restores_a_missing_ref_request(self):
         manager, _ = self.make()
-        job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+        job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
         chains.advance(manager, job)
         te = store.read(manager, job.plan[0]["job"])
         te.state = State.DONE
@@ -174,7 +174,7 @@ class StagingTests(ManagerTestCase):
         staging.restore(manager)
         pending = staging.pending(manager)
         self.assertEqual([entry["relative"] for entry in pending], [relative])
-        self.assertEqual(pending[0]["source"], "dig/000269.png")
+        self.assertEqual(pending[0]["source"], "data/000269.png")
 
     def stage_file(self, manager, entry, relative, data):
         staged = staging.staging_path(manager, entry["id"]) / relative
@@ -189,17 +189,17 @@ def manager_submit_directory(manager, sources):
 def test_artifact_completion_persists_the_queued_state(self):
     manager, _ = self.make()
     job = queue.submit(
-        manager, "train", {"project": "p", "trigger": "tok", "sources": "dig/cat.png"}
+        manager, "train", {"project": "p", "trigger": "tok", "sources": "data/cat.png"}
     )
     entry = staging.pending(manager)[0]
-    manifest = self.stage_file(manager, entry, "dig/cat.png", b"hello")
+    manifest = self.stage_file(manager, entry, "data/cat.png", b"hello")
     staging.complete(manager, entry["id"], [manifest])
-    staging.on_artifact_done(manager, "dig/cat.png")
+    staging.on_artifact_done(manager, "data/cat.png")
     self.assertIs(store.read(manager, job.id).state, State.QUEUED)
 
 def test_restore_promotes_a_delivered_waiting_ref(self):
     manager, _ = self.make()
-    job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+    job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
     chains.advance(manager, job)
     te = store.read(manager, job.plan[0]["job"])
     te.state = State.DONE
@@ -215,7 +215,7 @@ def test_restore_promotes_a_delivered_waiting_ref(self):
 
 def test_a_ref_request_does_not_write_imports_json(self):
     manager, _ = self.make()
-    job = queue.submit(manager, "gen", self.gen(images=["dig/000269.png"]))
+    job = queue.submit(manager, "gen", self.gen(images=["data/000269.png"]))
     chains.advance(manager, job)
     te = store.read(manager, job.plan[0]["job"])
     te.state = State.DONE

@@ -20,10 +20,10 @@ class RunnerTests(ManagerTestCase):
         def train(**kwargs):
             calls.update(kwargs)
 
-        spec = parse_spec("train", {"project": "dig/proj", "trigger": "tok"})
+        spec = parse_spec("train", {"project": "data/proj", "trigger": "tok"})
         runners.run_train(spec, manager, generator=marker, train=train)
         self.assertIs(calls["generator"], marker)
-        self.assertEqual(calls["project_dir"], self.root / "dig" / "proj")
+        self.assertEqual(calls["project_dir"], self.root / "data" / "proj")
         self.assertEqual(calls["model_root"], self.root / "flux3" / "model")
         self.assertEqual(calls["text_encoder_service"].func, encoding.text_encoder_service)
         self.assertEqual(calls["vae_encoder_service"].func, encoding.vae_encoder_service)
@@ -41,12 +41,12 @@ class RunnerTests(ManagerTestCase):
         job = Job(
             id="t1",
             kind=Kind.TRAIN,
-            spec=parse_spec("train", {"project": "dig/proj", "trigger": "tok"}),
+            spec=parse_spec("train", {"project": "data/proj", "trigger": "tok"}),
         )
         seen = []
         with mock.patch("manager.runners.run_train", lambda spec, mgr, **k: seen.append(spec["project"])):
             runners.run(job, manager)
-        self.assertEqual(seen, ["dig/proj"])
+        self.assertEqual(seen, ["data/proj"])
 
 
 if __name__ == "__main__":
