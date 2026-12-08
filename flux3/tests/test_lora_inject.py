@@ -33,13 +33,14 @@ class ResolveModuleNameTest(unittest.TestCase):
         )
 
 
+def _tensor(shape: tuple[int, ...], offset: float = 0.0) -> np.ndarray:
+    return np.arange(np.prod(shape), dtype=np.float32).reshape(shape) + 1.0 + offset
+
+
 def _write_lora(
     path: Path, keys: dict[str, tuple[int, ...]], offset: float = 0.0
 ) -> None:
-    tensors = {
-        key: np.arange(np.prod(shape), dtype=np.float32).reshape(shape) + 1.0 + offset
-        for key, shape in keys.items()
-    }
+    tensors = {key: _tensor(shape, offset) for key, shape in keys.items()}
     save_file(tensors, str(path))
 
 
@@ -148,6 +149,28 @@ class ApplyLorasTest(unittest.TestCase):
         expected = (2, 8)
         self.assertEqual(tuple(base.lora_A.shape), expected)
         self.assertAlmostEqual(float(base.lora_A[0, 0]), 2.0, places=5)
+
+    def test_two_checkpoints_own_disjoint_rank_blocks(self):
+        a_key = "diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight"
+        b_key = "diffusion_model.content_mode_blocks.image.0.q_proj.lora_B.weight"
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "first.safetensors"
+            second = Path(tmp) / "second.safetensors"
+            _write_lora(first, {a_key: (2, 8), b_key: (8, 2)})
+            _write_lora(second, {a_key: (3, 8), b_key: (8, 3)})
+            model = _build_model()
+            apply_loras(model, {str(first): 1.0, str(second): 1.0})
+
+        base = model.mode_blocks["image"][0].attn.to_q
+        down = base.lora_A.detach().numpy()
+        up = base.lora_B.detach().numpy()
+        self.assertEqual(down.shape, (5, 8))
+        np.testing.assert_allclose(down[:2], _tensor((2, 8)), rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(down[2:], _tensor((3, 8)), rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(up[:, :2], _tensor((8, 2)), rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(up[:, 2:], _tensor((8, 3)), rtol=1e-6, atol=1e-6)
+        expected = _tensor((8, 2)) @ _tensor((2, 8)) + _tensor((8, 3)) @ _tensor((3, 8))
+        np.testing.assert_allclose(up @ down, expected, rtol=1e-5, atol=1e-5)
 
     def test_load_lora_replaces_the_previous_checkpoint(self):
         keys = {

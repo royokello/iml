@@ -4,9 +4,9 @@ The base linears stay as they are. A `TrainableLoraLinear` wrapper adds a
 rank-limited branch beside each one, which works for `nn.Linear` and for
 `QuantizedLinear` alike.
 
-Every checkpoint adds into one shared set of factors. The factors are built at
-the largest rank in the list. A smaller checkpoint fills the leading block and
-leaves zeros, so its product is exact and the strengths do not interact.
+Every checkpoint owns its own block of rank slots. The factors are built at the
+sum of the ranks, and block multiplication makes the product the sum of the
+checkpoint updates, with no cross terms between them.
 
 Strength and alpha fold into the square root of both factors, and the wrapper
 scaling stays 1. That keeps the arithmetic linear in `alpha / rank * strength`.
@@ -120,17 +120,20 @@ def _add_file(
     rank: int,
     lora: LoraFile,
     strength: float,
+    offset: int = 0,
 ) -> None:
     """Add one checkpoint into an injected model.
 
     Args:
         wrappers: The model's LoRA modules, keyed by path.
-        rank: The wrapper rank. Larger than a module's rank is padded with zeros.
+        rank: The wrapper rank, the sum of the rank of every checkpoint.
         lora: The parsed checkpoint.
         strength: The checkpoint strength.
+        offset: The first rank slot of this checkpoint's block.
 
     Raises:
-        RuntimeError: If the model lacks a module, or a factor does not fit.
+        RuntimeError: If the model lacks a module, a factor does not fit, or
+            the checkpoint block reaches past the wrapper rank.
     """
     import torch
 
@@ -144,6 +147,11 @@ def _add_file(
         wrapper = wrappers[name]
         down, up = _down_and_up(tensor_file, entry, wrapper, lora.path)
         module_rank = int(down.shape[0])
+        if offset + module_rank > rank:
+            raise RuntimeError(
+                f"LoRA checkpoint {lora.path} needs rank slots "
+                f"{offset} to {offset + module_rank}, but the wrapper rank is {rank}."
+            )
 
         if entry.alpha_key is None:
             alpha = lora.alpha
@@ -157,9 +165,9 @@ def _add_file(
         device = wrapper.lora_A.device
         dtype = wrapper.lora_A.dtype
         padded_a = torch.zeros((rank, wrapper.in_features), device=device, dtype=dtype)
-        padded_a[:module_rank] = down.to(device=device, dtype=dtype) * root
+        padded_a[offset : offset + module_rank] = down.to(device=device, dtype=dtype) * root
         padded_b = torch.zeros((wrapper.out_features, rank), device=device, dtype=dtype)
-        padded_b[:, :module_rank] = up.to(device=device, dtype=dtype) * root
+        padded_b[:, offset : offset + module_rank] = up.to(device=device, dtype=dtype) * root
 
         wrapper.lora_A.data.add_(padded_a)
         wrapper.lora_B.data.add_(padded_b)
@@ -243,7 +251,7 @@ def apply_loras(
 
     from flux2.lora.model import inject_trainable_lora_modules
 
-    rank = max(lora.rank for lora, _ in files)
+    rank = sum(lora.rank for lora, _ in files)
     injected = inject_trainable_lora_modules(
         model,
         target_linear_names=FLUX3_LORA_TARGETS,
@@ -257,13 +265,15 @@ def apply_loras(
         wrapper.alpha = rank
         wrapper.scaling = 1.0
 
+    offset = 0
     for lora, strength in files:
         print(
             f"    {lora.path.name} [{strength:.2f}] format={lora.format} "
             f"rank={lora.rank} alpha={lora.alpha:g}",
             flush=True,
         )
-        _add_file(wrappers, rank, lora, strength)
+        _add_file(wrappers, rank, lora, strength, offset=offset)
+        offset += lora.rank
 
     if not training and model_dtype is not None:
         for wrapper in wrappers.values():

@@ -75,13 +75,18 @@ def main(
     target_script: str | None = None,
     ref_script: str | None = None,
     cache_location: str = "memory",
+    text_encoder_service=None,
+    vae_encoder_service=None,
+    generator=None,
+    progress=None,
 ) -> None:
     print("Training Started ...")
     print(f"  * seed: {seed}")
     print(f"  * shuffle: {shuffle}")
     print(f"  * max grad norm: {max_grad_norm}")
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
+    if generator is None:
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
     pending_loss_logs: list[tuple[int, int, int, str, float, torch.Tensor, torch.Tensor]] = []
     recent_step_durations: deque[float] = deque(maxlen=ETA_WINDOW_STEPS)
 
@@ -156,6 +161,8 @@ def main(
         shuffle=shuffle,
         seed=seed,
         max_length=max_length,
+        text_encoder_service=text_encoder_service,
+        vae_encoder_service=vae_encoder_service,
     )
     dataset_size = len(dataset)
     if dataset_size == 0:
@@ -320,8 +327,14 @@ def main(
                 cond = ref_latents[0].unsqueeze(0).to("cuda", COMPUTE_DTYPE)
                 cond_ids = ref_latents[1].to("cuda")
 
-            noise = torch.randn_like(x0)
-            sigma = sample_sigma(torch.rand((1,), device="cuda", dtype=torch.float32))
+            if generator is None:
+                noise = torch.randn_like(x0)
+                sigma = sample_sigma(torch.rand((1,), device="cuda", dtype=torch.float32))
+            else:
+                noise = torch.randn(x0.shape, generator=generator, device="cuda", dtype=x0.dtype)
+                sigma = sample_sigma(
+                    torch.rand((1,), generator=generator, device="cuda", dtype=torch.float32)
+                )
             sigma_mix = sigma.view(-1, 1, 1)
             noisy = (1.0 - sigma_mix) * x0 + sigma_mix * noise
             target = noise - x0
@@ -361,6 +374,8 @@ def main(
                     print(f"      thermal: {governor.describe()}, cooled {cooldown_duration:.0f}s")
 
             current_step += 1
+            if progress is not None:
+                progress(current_step, steps)
             recent_step_durations.append(sample_total_duration + cooldown_duration)
             eta_seconds = sum(recent_step_durations) / len(recent_step_durations) * (steps - current_step)
 

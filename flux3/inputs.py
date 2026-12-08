@@ -190,6 +190,41 @@ def encode_image_latent(vae, image: Image.Image, device: torch.device) -> tuple[
     return _pack_latents(latent)[0], latent.shape[-2], latent.shape[-1]
 
 
+def select_references(
+    tokens: list[torch.Tensor],
+    ids: list[torch.Tensor],
+    drop_steps: list[int],
+    step_index: int,
+) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    """Return the reference tokens that are still active at one denoise step.
+
+    Args:
+        tokens: One ``(n, 128)`` tensor per reference.
+        ids: One ``(n, 4)`` position-id tensor per reference.
+        drop_steps: One value per reference. A reference is active while
+            ``step_index`` is below its value. Zero, or a value at or above the
+            step count, keeps it for the whole run.
+        step_index: The zero-based index of the current denoise step.
+
+    Returns:
+        The concatenated tokens and ids, or ``(None, None)`` when every
+        reference has been dropped.
+    """
+    active = [
+        index
+        for index, drop in enumerate(drop_steps)
+        if drop == 0 or step_index < drop
+    ]
+    if not active:
+        return None, None
+    if len(active) == len(tokens):
+        return torch.cat(tokens, dim=0), torch.cat(ids, dim=0)
+    return (
+        torch.cat([tokens[index] for index in active], dim=0),
+        torch.cat([ids[index] for index in active], dim=0),
+    )
+
+
 def decode_tokens(vae, tokens: torch.Tensor, height: int, width: int) -> Image.Image:
     """Decode latent tokens into an image.
 

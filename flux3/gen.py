@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from flux2.gen import _module_device, _on_device, _parse_loras_arg, _split_image_paths
+from flux3 import stages
 from flux3.config import resolve_model_root
 from utils.format import format_duration
 from utils.thermal import ThermalGovernor
@@ -32,9 +33,19 @@ DEFAULT_DISTILL_STEPS = 16
 DEFAULT_BASE_STEPS = 50
 DEFAULT_BASE_GUIDANCE_SCALE = 3.5
 DEFAULT_SEED = 19930625
-_LATENT_CHANNELS = 128
-_PATCH_PIXELS = 16
-_VAE_TILE_SIZE = 512
+_LATENT_CHANNELS = stages.LATENT_CHANNELS
+_PATCH_PIXELS = stages.PATCH_PIXELS
+_VAE_TILE_SIZE = stages.VAE_TILE_SIZE
+_load_vae = stages.load_vae
+_enable_vae_tiling = stages.enable_vae_tiling
+
+
+def _managed(text_encoder_service, vae_encoder_service, vae_decoder_service) -> bool:
+    """Return True when any shared service is attached."""
+    return any(
+        service is not None
+        for service in (text_encoder_service, vae_encoder_service, vae_decoder_service)
+    )
 
 
 def _resolve_settings(
@@ -61,46 +72,6 @@ def _resolve_settings(
         print(f"  * warning: the distill variant ignores guidance_scale={guidance_scale}")
     steps = DEFAULT_DISTILL_STEPS if num_inference_steps is None else num_inference_steps
     return steps, 1.0
-
-
-def _load_vae(vae_path: str | Path):
-    """Load the Flux 3 VAE in the dtype of the shipped file.
-
-    The file is fp32 and the decode keeps it. The precision costs about twice
-    the activation memory of bf16, and the decode is a small part of a run, so
-    fp32 buys safety for little time. On this model nothing is listed as
-    `_keep_in_fp32_modules`, so no cast is required by diffusers either.
-
-    Args:
-        vae_path: The folder that holds `config.json` and the safetensors file.
-
-    Returns:
-        The VAE in eval mode, on the CPU, in fp32.
-    """
-    from diffusers import AutoencoderKLFlux2
-
-    print("  * loading vae ...")
-    return AutoencoderKLFlux2.from_pretrained(str(vae_path), local_files_only=True)
-
-
-def _enable_vae_tiling(vae) -> int:
-    """Turn on tiled decode with a tile size that fits a 6 GB card.
-
-    diffusers defaults to the VAE config's 1024 px tile. At 864x1280 that still
-    peaks at 5.1 GiB, because the biggest tile is 108x128 latent. A 512 px tile
-    decodes 64x64 latent at a time and peaks at 1.65 GiB.
-
-    Args:
-        vae: The Flux 2 VAE.
-
-    Returns:
-        The tile size in pixels.
-    """
-    levels = len(vae.config.block_out_channels) - 1
-    vae.tile_sample_min_size = _VAE_TILE_SIZE
-    vae.tile_latent_min_size = _VAE_TILE_SIZE // (2**levels)
-    vae.enable_tiling()
-    return _VAE_TILE_SIZE
 
 
 @contextlib.contextmanager
@@ -138,9 +109,11 @@ def denoise(
     img_ids,
     cond=None,
     cond_ids=None,
+    cond_parts: list[tuple] | None = None,
     neg=None,
     guidance_scale: float = 1.0,
     governor: ThermalGovernor | None = None,
+    progress=None,
 ):
     """Run the Euler denoise loop of Flux 3 Klein.
 
@@ -161,11 +134,15 @@ def denoise(
         img_ids: The position ids of the output tokens.
         cond: The reference tokens with shape `(1, C, 128)`, or None.
         cond_ids: The position ids of the reference tokens, or None.
+        cond_parts: A list of `(tokens, ids, drop_step)` per reference. When
+            given, it replaces `cond` and `cond_ids`, and a reference whose
+            drop step is at or below the current step is not passed that step.
         neg: A tuple of the negative embeddings and the negative text ids, or
             None. Pass it to turn on CFG.
         guidance_scale: The CFG scale. Used only when `neg` is not None.
         governor: An optional `ThermalGovernor`. When given, a step that ends
             at or above its limit sleeps before the next step starts.
+        progress: An optional callable `(step, total)`, called after each step.
 
     Returns:
         The denoised tokens in fp32 with the shape of `latents`.
@@ -185,16 +162,32 @@ def denoise(
     if neg is not None:
         neg = (neg[0].to(device=device, dtype=torch.bfloat16), neg[1].to(device))
 
+    part_tokens = part_ids = part_drops = None
+    if cond_parts is not None:
+        from flux3.inputs import select_references
+
+        part_tokens = [part[0] for part in cond_parts]
+        part_ids = [part[1] for part in cond_parts]
+        part_drops = [part[2] for part in cond_parts]
+
     recent_step_durations: deque[float] = deque(maxlen=ETA_WINDOW_STEPS)
 
     with torch.inference_mode():
         for step_index in range(steps):
             step_start = time.perf_counter()
             sigma, sigma_next = sigmas[step_index], sigmas[step_index + 1]
+            if cond_parts is None:
+                step_cond, step_cond_ids = cond, cond_ids
+            else:
+                step_cond, step_cond_ids = select_references(
+                    part_tokens, part_ids, part_drops, step_index
+                )
+                if step_cond is not None:
+                    step_cond = step_cond[None]
             kwargs = {
                 "img_ids": img_ids,
-                "image_cond_hidden_states": cond,
-                "image_cond_ids": cond_ids,
+                "image_cond_hidden_states": step_cond,
+                "image_cond_ids": step_cond_ids,
                 "timestep": sigma.expand(1),
                 "target_timestep": sigma_next.expand(1) if flow_map else None,
                 "return_dict": False,
@@ -230,6 +223,8 @@ def denoise(
                 f"{thermal_note} | eta {format_duration(eta_seconds)}",
                 flush=True,
             )
+            if progress is not None:
+                progress(step_index + 1, steps)
     return latents
 
 
@@ -246,6 +241,7 @@ def generate_image(
     base: bool = False,
     negative_prompt: str | None = "",
     ref_size: int = 512,
+    ref_drop: list[int] | None = None,
     text_quant_method: str | None = None,
     denoiser_quant_method: str | None = None,
     denoiser_dir: str | Path | None = None,
@@ -258,6 +254,10 @@ def generate_image(
     text_encoder: Qwen3Model | None = None,
     denoiser: Flux3Transformer2DModel | None = None,
     vae: AutoencoderKLFlux2 | None = None,
+    text_encoder_service=None,
+    vae_encoder_service=None,
+    vae_decoder_service=None,
+    progress=None,
 ) -> list[Image.Image]:
     """Generate one image with Flux 3 Klein.
 
@@ -285,6 +285,11 @@ def generate_image(
             match the variant of that denoiser.
         negative_prompt: Negative prompt. Used only with base.
         ref_size: Short side of reference images in pixels.
+        ref_drop: One drop step per reference image. A reference is passed to
+            the denoiser while the step index is below its value; zero, or a
+            value at or above the step count, keeps it for the whole run. None
+            keeps every reference for the whole run. The length must match the
+            number of reference images.
         text_quant_method: Text encoder quantization. Ignored when
             text_encoder is passed.
         denoiser_quant_method: Denoiser quantization. Ignored when denoiser is
@@ -317,6 +322,15 @@ def generate_image(
         denoiser: Pre-loaded denoiser in host memory. Defaults to None (load
             from disk).
         vae: Pre-loaded VAE. Defaults to None (load from disk).
+        text_encoder_service: Optional callable `(prompt, max_length) -> (embeds, ids)`
+            from a shared text encoder. When set, the tokenizer and the encoder
+            are not loaded.
+        vae_encoder_service: Optional callable `(path, ref_size) -> (tokens, h, w)`
+            from a shared VAE. When set, the VAE is not loaded for references.
+        vae_decoder_service: Optional callable `(tokens, h, w) -> Image` from a shared
+            VAE. When set, the VAE is not loaded for the decode.
+        progress: Optional callable `(step, total)`, called after each denoise
+            step.
 
     Returns:
         The generated images.
@@ -327,15 +341,7 @@ def generate_image(
         ValueError: If a passed denoiser does not match `base`.
     """
     from flux3.denoiser.loader import load_flux3_denoiser
-    from flux3.inputs import (
-        build_sigmas,
-        decode_tokens,
-        encode_image_latent,
-        encode_prompt,
-        prepare_image_ids,
-        resize_reference,
-    )
-    from flux3.text_encoder.loader import load_flux3_text_encoder
+    from flux3.inputs import prepare_image_ids
     from flux3.lora.inject import apply_loras
     from utils.quant.streaming import (
         enable_streaming,
@@ -345,7 +351,6 @@ def generate_image(
     from utils.seed import image_seed
 
     import torch
-    from transformers import Qwen2TokenizerFast
 
     from flux3.models.denoiser.precision import COMPUTE_DTYPE
 
@@ -366,87 +371,95 @@ def generate_image(
     if reference_paths:
         effective_seed = image_seed(seed, Path(reference_paths[0]).stem)
 
-    owns_text_encoder = text_encoder is None
-    owns_vae = vae is None
+    managed = _managed(text_encoder_service, vae_encoder_service, vae_decoder_service)
 
     print("1. Text Encoding")
     text_start = time.perf_counter()
-    if tokenizer is None:
-        print("  * loading tokenizer ...")
-        tokenizer = Qwen2TokenizerFast.from_pretrained(str(model_root / "text_encoder"))
-    else:
-        print("  * using caller-provided tokenizer")
-
-    if text_encoder is None:
-        print("  * loading text encoder ...")
-        print(f"    quantization: {text_quant_method or 'none'}")
-        torch.cuda.empty_cache()
-        text_encoder = load_flux3_text_encoder(model_root / "text_encoder", text_quant_method)
-    else:
-        print("  * using caller-provided text encoder")
-
     negative_embeds = None
     negative_txt_ids = None
-    with _on_device(text_encoder, device, restore=not owns_text_encoder):
-        print("  * text encoding ...")
-        torch.cuda.synchronize(device)
-        encode_start = time.perf_counter()
-        embeds, txt_ids = encode_prompt(tokenizer, text_encoder, prompt, device=device, max_length=max_length)
+    if text_encoder_service is not None:
+        print("  * using shared text encoder")
+        embeds, txt_ids = text_encoder_service(prompt, max_length)
         if use_cfg:
-            negative_embeds, negative_txt_ids = encode_prompt(
-                tokenizer, text_encoder, negative_prompt or "", device=device, max_length=max_length
-            )
-        torch.cuda.synchronize(device)
-        print(f"    encode time: {time.perf_counter() - encode_start:.3f}s")
+            negative_embeds, negative_txt_ids = text_encoder_service(negative_prompt or "", max_length)
+    else:
+        encoded = stages.encode_text(
+            root,
+            prompt,
+            negative_prompt=negative_prompt or "",
+            max_length=max_length,
+            text_quant=text_quant_method,
+            use_cfg=use_cfg,
+            tokenizer=tokenizer,
+            text_encoder=text_encoder,
+        )
+        embeds = encoded["embeds"]
+        txt_ids = encoded["txt_ids"]
+        negative_embeds = encoded["negative_embeds"]
+        negative_txt_ids = encoded["negative_txt_ids"]
     print(f"    text tokens: {embeds.shape[1]}")
-
-    print("  * clearing encoder ...")
-    del tokenizer
-    del text_encoder
-    torch.cuda.empty_cache()
     print(f"  * done in {time.perf_counter() - text_start:.3f}s")
 
     print("2. Image Encoding")
     cond = None
-    cond_ids = None
+    cond_parts = None
     if reference_paths:
-        from PIL import Image
-
         image_start = time.perf_counter()
-        if vae is None:
-            vae = _load_vae(model_root / "vae")
-        else:
-            print("  * using caller-provided vae")
-
         tokens_list = []
         ids_list = []
-        with _on_device(vae, device, restore=not owns_vae):
+        if vae_encoder_service is not None:
+            print("  * using shared vae")
             for index, path in enumerate(reference_paths):
-                reference = resize_reference(Image.open(path).convert("RGB"), ref_size)
-                tokens, ref_h, ref_w = encode_image_latent(vae, reference, device)
+                tokens, ref_h, ref_w = vae_encoder_service(Path(path), ref_size)
                 tokens_list.append(tokens)
                 ids_list.append(prepare_image_ids(ref_h, ref_w, layer=-(1 + index)))
+        else:
+            if vae is None:
+                vae = _load_vae(model_root / "vae")
+            else:
+                print("  * using caller-provided vae")
+            for index, item in enumerate(
+                stages.encode_references(root, reference_paths, ref_size=ref_size, vae=vae)
+            ):
+                tokens_list.append(item["tokens"])
+                ids_list.append(
+                    prepare_image_ids(item["height"], item["width"], layer=-(1 + index))
+                )
         cond = torch.cat(tokens_list, dim=0)[None].to(device=device, dtype=COMPUTE_DTYPE)
-        cond_ids = torch.cat(ids_list, dim=0).to(device)
+        if ref_drop is None:
+            ref_drop = [0] * len(reference_paths)
+        elif len(ref_drop) != len(reference_paths):
+            raise ValueError(
+                f"ref_drop has {len(ref_drop)} values for "
+                f"{len(reference_paths)} reference images."
+            )
+        if any(int(drop) < 0 for drop in ref_drop):
+            raise ValueError(f"ref_drop must be 0 or more: {ref_drop}")
+        cond_parts = [
+            (
+                tokens.to(device=device, dtype=COMPUTE_DTYPE),
+                ids.to(device),
+                int(drop),
+            )
+            for tokens, ids, drop in zip(tokens_list, ids_list, ref_drop)
+        ]
         print(f"    reference tokens: {tuple(cond.shape)}")
+        print(f"    reference drops: {', '.join(str(drop) for drop in ref_drop)}")
         print(f"  * done in {time.perf_counter() - image_start:.3f}s")
     else:
         print("  * skipped")
 
     print("3. Prepare latent")
-    grid_h = int(height) // _PATCH_PIXELS
-    grid_w = int(width) // _PATCH_PIXELS
-    if grid_h < 1 or grid_w < 1:
-        raise ValueError(f"width and height must be at least {_PATCH_PIXELS}.")
-    generator = torch.Generator("cpu").manual_seed(effective_seed)
-    latents = torch.randn((grid_h * grid_w, _LATENT_CHANNELS), generator=generator, dtype=torch.float32)
-    latents = latents[None].to(device)
-    img_ids = prepare_image_ids(grid_h, grid_w).to(device)
+    prepared = stages.make_latents(width, height, effective_seed, steps)
+    latents = prepared["latents"]
+    img_ids = prepared["img_ids"]
+    sigmas = prepared["sigmas"]
+    grid_h = prepared["grid_h"]
+    grid_w = prepared["grid_w"]
     print(f"  * output size: {grid_w * _PATCH_PIXELS}x{grid_h * _PATCH_PIXELS}")
 
     print("4. Denoise")
     denoise_start = time.perf_counter()
-    sigmas = build_sigmas(steps).to(device)
     owns_denoiser = denoiser is None or bool(loras)
     if denoiser is None:
         print("  * loading transformer ...")
@@ -458,7 +471,8 @@ def generate_image(
             else:
                 print(f"    denoiser dir: {Path(denoiser_dir).expanduser().resolve() / variant}")
         print(f"    stream denoiser: {'on' if stream_denoiser else 'off'}")
-        torch.cuda.empty_cache()
+        if not managed:
+            torch.cuda.empty_cache()
         transformer = load_flux3_denoiser(
             model_root / "transformer",
             denoiser_quant_method,
@@ -489,42 +503,77 @@ def generate_image(
         else _denoiser_on_device(denoiser, device, stream_denoiser=stream_denoiser)
     )
     with placement:
-        latents = denoise(
+        latents = stages.denoise_latents(
             transformer,
-            latents,
-            sigmas,
+            latents=latents,
+            sigmas=sigmas,
             embeds=embeds,
             txt_ids=txt_ids,
             img_ids=img_ids,
-            cond=cond,
-            cond_ids=cond_ids,
+            cond_parts=cond_parts,
             neg=(negative_embeds, negative_txt_ids) if use_cfg else None,
             guidance_scale=cfg,
             governor=governor,
+            progress=progress,
         )
 
     torch.cuda.synchronize(device)
     if owns_denoiser:
         print("  * clearing transformer ...")
         del transformer
-    torch.cuda.empty_cache()
+    if not managed:
+        torch.cuda.empty_cache()
     print(f"  * done in {time.perf_counter() - denoise_start:.3f}s")
     if not torch.isfinite(latents).all():
         raise RuntimeError("Flux 3 denoise produced inf or NaN values in bf16.")
 
     print("5. VAE")
     vae_start = time.perf_counter()
-    if vae is None:
-        vae = _load_vae(model_root / "vae")
-    if vae_tiling:
-        tile = _enable_vae_tiling(vae)
-        print(f"  * tiling: on, {tile}px tiles")
-    with _on_device(vae, device, restore=not owns_vae):
-        decoded = decode_tokens(vae, latents, grid_h, grid_w)
+    if vae_decoder_service is not None:
+        print("  * using shared vae decode")
+        decoded = vae_decoder_service(latents, grid_h, grid_w)
+        torch.cuda.synchronize(device)
+    else:
+        if vae is None:
+            vae = _load_vae(model_root / "vae")
+        decoded = stages.decode_latents(
+            root, latents, grid_h, grid_w, vae=vae, tiling=vae_tiling
+        )
         torch.cuda.synchronize(device)
     print(f"  * done in {time.perf_counter() - vae_start:.3f}s")
 
     return [decoded]
+
+
+def _parse_ref_drop(value: str | None) -> list[int] | None:
+    """Parse the ``--ref-drop`` text into one drop step per reference.
+
+    Args:
+        value: Comma-separated integers, or None.
+
+    Returns:
+        The drop steps, or None when the flag is absent.
+
+    Raises:
+        SystemExit: If a value is missing, not an integer, or negative.
+    """
+    if value is None:
+        return None
+    drops: list[int] = []
+    for part in value.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            drop = int(part)
+        except ValueError:
+            raise SystemExit(f"--ref-drop must be comma-separated integers: {value}")
+        if drop < 0:
+            raise SystemExit(f"--ref-drop must be 0 or more: {value}")
+        drops.append(drop)
+    if not drops:
+        raise SystemExit("--ref-drop needs at least one value.")
+    return drops
 
 
 def parse_args() -> argparse.Namespace:
@@ -543,6 +592,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--images",
         help='Optional comma-separated reference image paths, for example "img1.png, img2.png".',
+    )
+    parser.add_argument(
+        "--ref-drop",
+        default=None,
+        help=(
+            'Optional comma-separated drop step per reference, one value per '
+            '--images entry, for example "0,4". A reference is passed while the '
+            'step index is below its value; 0 keeps it for the whole run.'
+        ),
     )
     parser.add_argument(
         "--output",
@@ -647,6 +705,17 @@ def main() -> None:
     denoiser_quant = None if args.denoiser_quant_method in {"fp16", "bf16"} else args.denoiser_quant_method
     loras = _parse_loras_arg(args.loras)
 
+    ref_drop = _parse_ref_drop(args.ref_drop)
+    if ref_drop is not None:
+        reference_paths = _split_image_paths(args.images) if args.images else []
+        if not reference_paths:
+            raise SystemExit("--ref-drop needs --images.")
+        if len(ref_drop) != len(reference_paths):
+            raise SystemExit(
+                f"--ref-drop has {len(ref_drop)} values for "
+                f"{len(reference_paths)} reference images."
+            )
+
     governor = (
         ThermalGovernor(limit_c=args.max_temp_c, poll_s=args.temp_poll_s)
         if args.max_temp_c is not None
@@ -667,6 +736,7 @@ def main() -> None:
         base=args.base,
         negative_prompt=args.negative_prompt,
         ref_size=args.ref_size,
+        ref_drop=ref_drop,
         text_quant_method=text_quant,
         denoiser_quant_method=denoiser_quant,
         denoiser_dir=args.denoiser_dir,
@@ -694,6 +764,7 @@ def main() -> None:
         "prompt": args.prompt,
         "negative_prompt": args.negative_prompt if args.base else "",
         "references": _split_image_paths(args.images) if args.images else [],
+        "ref_drop": ref_drop,
         "loras": loras or {},
     }
     pnginfo = PngInfo()

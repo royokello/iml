@@ -21,10 +21,17 @@ class Flux3TextEncoder:
     is the dataset's startup behavior after the caption pass.
     """
 
-    def __init__(self, model_root: Path, text_quant: str | None, max_length: int) -> None:
+    def __init__(
+        self,
+        model_root: Path,
+        text_quant: str | None,
+        max_length: int,
+        encode=None,
+    ) -> None:
         self.model_root = Path(model_root)
         self.text_quant = text_quant
         self.max_length = max_length
+        self._encode = encode
         self._tokenizer = None
         self._encoder = None
 
@@ -43,6 +50,10 @@ class Flux3TextEncoder:
     def encode(self, prompt: str):
         from flux3.inputs import encode_prompt, prepare_text_ids
 
+        if self._encode is not None:
+            embeds, _ = self._encode(prompt, self.max_length)
+            embed = embeds.squeeze(0).to("cpu", torch.bfloat16).contiguous()
+            return embed, prepare_text_ids(embed.shape[0])
         self._load()
         embeds, _ = encode_prompt(
             self._tokenizer,
@@ -60,6 +71,8 @@ class Flux3TextEncoder:
         return prepare_text_ids(length)
 
     def free(self) -> None:
+        if self._encode is not None:
+            return
         self._tokenizer = None
         self._encoder = None
         torch.cuda.empty_cache()
@@ -73,10 +86,11 @@ class Flux3ImageEncoder:
     VRAM.
     """
 
-    def __init__(self, model_root: Path, *, use_gpu: bool) -> None:
+    def __init__(self, model_root: Path, *, use_gpu: bool, encode=None) -> None:
         self._vae_path = Path(model_root) / "vae"
         self._use_gpu = use_gpu
         self._device = torch.device("cuda" if use_gpu else "cpu")
+        self._encode = encode
         self._vae = None
 
     def _load(self):
@@ -91,6 +105,10 @@ class Flux3ImageEncoder:
     def encode(self, image, short_side: int, role: int):
         from flux3.inputs import encode_image_latent, prepare_image_ids, resize_reference
 
+        if self._encode is not None:
+            tokens, height, width = self._encode(image, short_side)
+            tokens = tokens.to("cpu", torch.bfloat16).contiguous()
+            return tokens, prepare_image_ids(height, width, layer=role), height, width
         vae = self._load()
         resized = resize_reference(image, short_side)
         tokens, height, width = encode_image_latent(vae, resized, self._device)
@@ -103,18 +121,22 @@ class Flux3ImageEncoder:
         return prepare_image_ids(height, width, layer=role)
 
     def free(self) -> None:
+        if self._encode is not None:
+            return
         self._vae = None
         torch.cuda.empty_cache()
 
 
-def build_flux3_text_encoder(model_root: Path, text_quant: str | None, max_length: int) -> Flux3TextEncoder:
+def build_flux3_text_encoder(
+    model_root: Path, text_quant: str | None, max_length: int, encode=None
+) -> Flux3TextEncoder:
     """Return the flux 3 text encoder adapter."""
-    return Flux3TextEncoder(model_root, text_quant, max_length)
+    return Flux3TextEncoder(model_root, text_quant, max_length, encode=encode)
 
 
-def build_flux3_image_encoder(model_root: Path, *, use_gpu: bool) -> Flux3ImageEncoder:
+def build_flux3_image_encoder(model_root: Path, *, use_gpu: bool, encode=None) -> Flux3ImageEncoder:
     """Return the flux 3 image encoder adapter."""
-    return Flux3ImageEncoder(model_root, use_gpu=use_gpu)
+    return Flux3ImageEncoder(model_root, use_gpu=use_gpu, encode=encode)
 
 
 def create_flux3_dataset(
@@ -135,11 +157,17 @@ def create_flux3_dataset(
     shuffle: bool = False,
     seed: int = 19930625,
     max_length: int = 512,
+    text_encoder_service=None,
+    vae_encoder_service=None,
 ) -> Dataset:
     """Build the flux 3 adapters and return the unified dataset."""
     model_root = Path(model_root)
-    text_encoder = build_flux3_text_encoder(model_root, text_quant, max_length)
-    image_encoder = build_flux3_image_encoder(model_root, use_gpu=cache_images)
+    text_encoder = build_flux3_text_encoder(
+        model_root, text_quant, max_length, encode=text_encoder_service
+    )
+    image_encoder = build_flux3_image_encoder(
+        model_root, use_gpu=cache_images, encode=vae_encoder_service
+    )
     return create_dataset(
         sources_dirpath,
         trigger,

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IML manager</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="dashboard">
+  <header>
+    <h1>IML manager</h1>
+    <span id="roots"></span>
+  </header>
+
+  <section id="gpu">
+    <h2>GPU</h2>
+    <p id="gpu-text"></p>
+  </section>
+
+  <section id="limits">
+    <h2>Limits</h2>
+    <p id="limits-text">Concurrent jobs. 0 means no per-kind limit.</p>
+    <label>max active jobs <input id="limit-max_active_jobs" type="number" min="1"></label>
+    <label>max training jobs <input id="limit-max_training_jobs" type="number" min="0"></label>
+    <label>max text encoder jobs <input id="limit-max_te_jobs" type="number" min="0"></label>
+    <label>max VAE jobs <input id="limit-max_vae_jobs" type="number" min="0"></label>
+    <label>max denoise jobs <input id="limit-max_denoise_jobs" type="number" min="0"></label>
+    <label>cache <input id="cache" placeholder="te-q8, vae, distill-q4-max"></label>
+    <p id="limits-error" class="error"></p>
+  </section>
+
+  <section id="thermal">
+    <h2>Thermal</h2>
+    <p>Denoise cooldown. Empty or 0 turns it off.</p>
+    <label>max temp C <input id="thermal-max_temp" type="number" min="0" placeholder="off"></label>
+    <label>poll seconds <input id="thermal-temp_poll" type="number" min="1" step="0.5"></label>
+    <p id="thermal-error" class="error"></p>
+  </section>
+
+  <section id="active">
+    <h2>Active</h2>
+    <ul id="active-list"></ul>
+  </section>
+
+  <section id="jobs">
+    <h2>Jobs</h2>
+    <table>
+      <thead>
+        <tr><th>#</th><th>kind</th><th>state</th><th>stage</th><th>progress</th><th>peak</th><th>error</th><th></th></tr>
+      </thead>
+      <tbody id="job-rows"></tbody>
+    </table>
+  </section>
+
+  <section id="submit">
+    <h2>Submit</h2>
+    <form id="gen-form">
+      <h3>gen</h3>
+      <label>prompt <textarea name="prompt" required></textarea></label>
+      <label>image <input name="image" placeholder="dig/example/000001.png"></label>
+      <label>lora <input name="lora" placeholder="flux3/loras/p/models/001024.safetensors:0.8"></label>
+      <label>width <input name="width" type="number" value="1024"></label>
+      <label>height <input name="height" type="number" value="1024"></label>
+      <label>steps <input name="steps" type="number" value="16"></label>
+      <label>seed <input name="seed" type="number" value="0"></label>
+      <label>output <input name="output" placeholder="outputs/a.png" required></label>
+      <button type="submit">Run gen</button>
+    </form>
+
+    <form id="train-form">
+      <h3>train</h3>
+      <label>project <input name="project" placeholder="flux3/loras/my-project" required></label>
+      <label>sources <input name="sources" placeholder="dig/example"></label>
+      <label>trigger <input name="trigger" required></label>
+      <label>steps <input name="steps" type="number" value="512"></label>
+      <label>rank <input name="rank" type="number" value="16"></label>
+      <label>alpha <input name="alpha" type="number" value="8"></label>
+      <label>lr <input name="lr" type="number" step="0.00001" value="0.0001"></label>
+      <label>target res <input name="target_res" type="number" value="512"></label>
+      <button type="submit">Run train</button>
+    </form>
+  </section>
+
+  <section id="manifest">
+    <h2>Prompt manifest</h2>
+    <form id="manifest-form">
+      <label>file <input name="file" type="file" accept=".txt,.csv" required></label>
+      <label>defaults <textarea name="defaults">{}</textarea></label>
+      <button type="submit">Queue rows</button>
+    </form>
+    <p id="manifest-result"></p>
+  </section>
+
+  <section id="sync">
+    <h2>Sync</h2>
+    <ul id="requests"></ul>
+  </section>
+
+  <section id="artifacts">
+    <h2>Artifacts</h2>
+    <div id="artifact-list"></div>
+  </section>
+
+  <section id="log">
+    <h2>Log</h2>
+    <pre id="log-text"></pre>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

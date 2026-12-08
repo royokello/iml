@@ -70,6 +70,7 @@ OMLKit (Okello ML Kit) is a toolkit for image, video, and diffusion model workfl
     - [`ideogram.gen`](#ideogramgen)
     - [`ideogram.text_encoder.quant`](#ideogramtext_encoderquant)
     - [`ideogram.denoiser.quant`](#ideogramdenoiserquant)
+  - [Manager](#manager)
   - [Utils](#utils)
     - [`utils.quant.estimator.main`](#utilsquantestimatormain)
     - [`utils.quant.eval`](#utilsquanteval)
@@ -1278,6 +1279,65 @@ The loader never quantizes on the fly. It raises `FileNotFoundError` when the `<
 - Useful args
   - `--root`, `--input`, `--method`, `--variant` (`cond` or `uncond`)
 
+
+### Manager
+
+The `manager` package runs one GPU host process that turns each `gen` into a chain of stage jobs. A stage loads one model: the text encoder, the VAE, or the denoiser of a group. Every job is a folder with its inputs, outputs, log, and state, so a restart requeues an interrupted stage. A loopback dashboard, reached over an SSH tunnel, shows the GPU, the queue, the logs, and the artifacts.
+
+```
+<root>/
+  flux3/model/          the q8 text encoder, the VAE, and the q4-max denoisers
+  flux3/loras/<project> the training projects
+  flux3/output/         the gen outputs
+  dig/<dataset>         the source images
+  manager/jobs/         active and completed job folders, and the queue index
+  .manager/             staging and absolute LoRA imports
+```
+
+Every job path may be relative to the root or absolute. A reference image is linked into its `vae_encode` job folder; when the host does not have it, the request targets that folder and the stage waits. A relative gen output resolves under `<root>/flux3/output`. A missing LoRA moves the chain to `waiting`; the local agent rsyncs it in and sends a sha256 manifest.
+
+#### `manager.main`
+- Features
+  - `serve` starts the GPU host and binds the dashboard to `127.0.0.1:5054`
+  - A `gen` becomes a coordinator plus `te`, `vae_encode` (references only), `denoise`, and `vae_decode`
+  - The coordinator creates one stage per visit, then goes to the bottom of the queue
+  - Stages run by promotion, then by kind (vae, then te, then denoise, then train), then priority, then by whether their model is already loaded, then by queue index
+  - A coordinator takes the rank of the stage it can create next, so a chain that is ready to decode runs before the denoise block. A coordinator still waiting on its stage runs last
+  - Loading from storage is the default: a stage loads its model, runs, then releases it
+  - `--cache` keeps the listed models loaded for reuse. Names are `te-<quant>`, `vae`, and `<variant>-<quant>` such as `te-q8`, `vae`, and `distill-q4-max`
+  - A cached model moves to the card for its stage and returns to host memory when the queue moves to another model family
+  - When a stage finishes, every queued job that needs the same model is moved ahead of the rest and the model stays on the card, so a run of `te` or `vae` jobs loads once
+  - A denoise job with a LoRA applies the mixture to the loaded denoiser. A queued denoise with the same mixture is promoted too; a different mixture reloads the denoiser from storage
+  - Admission uses the five caps only; there are no byte estimates and no reserve
+  - `serve` takes the server root from `--root` or from a settings file named by `--config`
+  - There is no default settings file; settings from the dashboard last for the session without `--config`
+  - Jobs are refused until the server root is set
+  - Public job kinds: `gen` and `train`; the four stage kinds are internal
+  - Concurrent limits default to 1: `max_active_jobs`, `max_training_jobs`, `max_te_jobs`, `max_vae_jobs`, and `max_denoise_jobs`. `0` means no per-kind limit. `max_vae_jobs` bounds `vae_encode` and `vae_decode` together because both load the same VAE. The dashboard edits them and saves them to `--config`
+  - The dashboard lists coordinators only, with the queue index and the current stage
+  - A prompt manifest (`.txt` or `.csv`) becomes one `gen` per row
+  - A job folder lives at `<root>/manager/jobs/active/<id>/`; a finished job moves to `completed/`
+  - After the next stage holds its own copy of a stage's output, the coordinator deletes that stage's saved files. When a chain ends, every stage folder is pruned. `job.json` and `log.txt` stay
+  - `serve` requeues an interrupted stage, clears the hot promotion of the previous run, and removes completed folders older than 7 days. After a restart the queue starts with vae stages, then te, then denoise
+  - `--max-temp` holds the GPU under a temperature by cooling between denoise steps, the same guard as `flux3.gen`. The cooldown depth is the measured rise of the previous burst. It is off by default and the dashboard edits it live
+  - `watch` opens the SSH tunnel and starts the sync agent; `agent` runs only the agent
+  - The agent reads its dataset tree from `--local-root`, relative to `dig/<dataset>` paths
+  - `status`, `jobs`, `submit`, `cancel`, `logs`, `push`, and `pull` talk to the host over the tunnel
+- Examples
+  - `python -m manager.main serve --root "C:/IML"`
+  - `python -m manager.main serve --config "C:/IML/manager.json"`
+  - `python -m manager.main serve --root "C:/IML" --cache "te-q8, vae, distill-q4-max"`
+  - `python -m manager.main serve --root "C:/IML" --max-temp 80`
+  - `python -m manager.main watch --host box --local-root "C:/IML"`
+  - `python -m manager.main agent --host box --local-root "C:/IML"`
+  - `python -m manager.main status --host box`
+  - `python -m manager.main submit job.json --host box`
+  - `python -m manager.main push "D:/datasets/example" example --host box`
+  - `python -m manager.main pull "dig/example" "D:/datasets/example" --host box`
+- Useful args
+  - Host: `--root`, `--config`, the five `--max-*-jobs` limits, `--cache`, `--max-temp`, and `--temp-poll` on `serve`
+  - Client: `--host`, `--port`, or `--config` with a TOML file
+  - Agent: `--local-root` on `watch` and `agent`
 
 ### Utils
 

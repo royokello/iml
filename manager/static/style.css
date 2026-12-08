@@ -1,0 +1,101 @@
+:root {
+  color-scheme: dark;
+  --bg: #111417;
+  --panel: #181d22;
+  --line: #2a323a;
+  --text: #d8dee4;
+  --muted: #8b98a5;
+  --accent: #6ab0f3;
+  --bad: #f07171;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; color: var(--accent); margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
+h3 { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px 16px;
+  margin-top: 16px;
+}
+
+form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+
+input, textarea, button {
+  font: inherit;
+  color: var(--text);
+  background: #0e1114;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+textarea { min-height: 64px; resize: vertical; }
+
+button {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+
+#roots, #gpu-text, #services-text, #manifest-result { color: var(--muted); margin: 0; }
+
+.error { color: var(--bad); }
+
+#requests { list-style: none; margin: 0; padding: 0; }
+#requests li { padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+
+#artifact-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#artifact-list span { border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font-size: 12px; }
+
+#log-text {
+  margin: 0;
+  min-height: 120px;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+tr.selected td { background: #1d2833; }
