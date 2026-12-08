@@ -1308,6 +1308,7 @@ Every job path may be relative to the root or absolute. A reference image is lin
   - A cached model moves to the card for its stage and returns to host memory when the queue moves to another model family
   - When a stage finishes, every queued job that needs the same model is moved ahead of the rest and the model stays on the card, so a run of `te` or `vae` jobs loads once
   - A denoise job with a LoRA applies the mixture to the loaded denoiser. A queued denoise with the same mixture is promoted too; a different mixture reloads the denoiser from storage
+  - `stream_denoiser` is a per-job `gen` field. `true` keeps the quantized denoiser in pinned host memory and copies one layer onto the card at a time, so a 1024 job fits on a 6 GB card. Every other tensor of the model, such as the modulation linears and the norms, still goes on the card. The loaded denoiser records its mode; a job that asks for the other mode reloads it. The manifest column accepts `1` or `0`
   - Admission uses the five caps only; there are no byte estimates and no reserve
   - `serve` takes the server root from `--root` or from a settings file named by `--config`
   - There is no default settings file; settings from the dashboard last for the session without `--config`

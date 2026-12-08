@@ -83,6 +83,19 @@ class ApiTests(ManagerTestCase):
         self.assertEqual(len(body["jobs"]), 2)
         self.assertTrue(body["batch"])
 
+    def test_batch_stream_denoiser_reaches_the_spec(self):
+        data = b"prompt,stream_denoiser\nfirst,1\nsecond,0\n"
+        response = self.client.post(
+            "/api/batches",
+            data={"file": (io.BytesIO(data), "p.csv"), "defaults": json.dumps({})},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 201)
+        specs = [
+            queue.job(self.manager, item["id"]).spec for item in response.get_json()["jobs"]
+        ]
+        self.assertEqual([spec["stream_denoiser"] for spec in specs], [True, False])
+
     def test_batch_over_row_limit_is_400(self):
         data = b"prompt\n" + b"".join(f"p{index}\n".encode() for index in range(5001))
         response = self.client.post(

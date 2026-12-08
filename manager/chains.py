@@ -72,6 +72,7 @@ def plan(spec: dict) -> list[dict]:
                 "seed": effective_seed(spec),
                 "variant": spec["variant"],
                 "denoiser_quant": spec["denoiser_quant"],
+                "stream_denoiser": bool(spec.get("stream_denoiser", False)),
                 "loras": [list(item) for item in spec.get("loras") or ()],
                 "output": LATENT_FILE,
             },

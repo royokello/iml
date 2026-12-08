@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from manager import models
 from manager.job import Job, Kind, State
 from manager.tests.fakes import ManagerTestCase
+
+
+class FakeModule:
+    def __init__(self):
+        self.moves = []
+
+    def to(self, device):
+        self.moves.append(device)
+        return self
 
 
 class CacheNameTest(unittest.TestCase):
@@ -124,6 +134,43 @@ class EnsureTest(ManagerTestCase):
         job = Job(id="d", kind=Kind.DENOISE, spec={"variant": "distill", "denoiser_quant": "q4"})
         models.ensure(manager, job)
         self.assertEqual(manager.model_devices["distill-q4"], "cuda")
+
+    def test_ensure_reloads_a_denoiser_when_the_stream_mode_changes(self):
+        manager, _ = self.make()
+        loads = []
+        manager.model_loader = lambda mgr, job, keys: loads.append(set(keys))
+        base = {"variant": "distill", "denoiser_quant": "q4", "loras": []}
+        first = Job(id="a", kind=Kind.DENOISE, spec={**base, "stream_denoiser": False})
+        second = Job(id="b", kind=Kind.DENOISE, spec={**base, "stream_denoiser": True})
+        models.ensure(manager, first)
+        models.ensure(manager, second)
+        self.assertEqual(loads, [{"distill-q4"}, {"distill-q4"}])
+        self.assertTrue(manager.denoiser_streamed["distill-q4"])
+
+    def test_place_moves_the_unstreamed_parts_of_a_streamed_denoiser(self):
+        manager, _ = self.make()
+        manager.loaded_models = {"distill-q4"}
+        manager.denoiser_streamed["distill-q4"] = True
+        module = FakeModule()
+        manager.denoisers["distill-q4"] = module
+        with mock.patch.object(models, "_stream_to") as stream_to:
+            models.place(manager, {"distill-q4"})
+        stream_to.assert_called_once_with(module, "cuda")
+        self.assertEqual(module.moves, [])
+        self.assertEqual(manager.model_devices["distill-q4"], "stream")
+
+    def test_offload_leaves_a_streamed_denoiser_alone(self):
+        manager, _ = self.make()
+        manager.loaded_models = {"distill-q4"}
+        manager.denoiser_streamed["distill-q4"] = True
+        manager.model_devices["distill-q4"] = "stream"
+        module = FakeModule()
+        manager.denoisers["distill-q4"] = module
+        with mock.patch.object(models, "_stream_to") as stream_to:
+            models.offload(manager, {"distill-q4"})
+        stream_to.assert_called_once_with(module, "cpu")
+        self.assertEqual(module.moves, [])
+        self.assertEqual(manager.model_devices["distill-q4"], "stream")
 
 
 class RetainTest(ManagerTestCase):

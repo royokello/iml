@@ -15,6 +15,7 @@ GEN_DEFAULTS = {
     "steps": 16,
     "seed": 0,
     "ref_size": 512,
+    "stream_denoiser": False,
     "output": "",
     "variant": "distill",
     "denoiser_quant": "q4-max",
@@ -94,6 +95,8 @@ def parse_spec(kind: Kind | str, data: dict) -> dict:
         spec["ref_drop"] = tuple(_as_int("ref_drop", item) for item in spec["ref_drop"])
     if "loras" in data:
         spec["loras"] = _coerce_loras(spec["loras"])
+    if "stream_denoiser" in data:
+        spec["stream_denoiser"] = _as_bool("stream_denoiser", spec["stream_denoiser"])
 
     for name in INT_FIELDS[kind]:
         if spec.get(name) is not None:
@@ -130,15 +133,30 @@ def inputs_of(kind: Kind | str, spec: dict) -> list[str]:
 def gen_group_key(spec: dict) -> tuple:
     """Return the key that decides when a gen denoiser must reload.
 
-    The variant, the denoiser quantization, and the LoRA mixture with its
-    strengths change the transformer. Width, height, steps, seed, and prompt do
-    not.
+    The variant, the denoiser quantization, the LoRA mixture with its
+    strengths, and the stream mode change the transformer. Width, height,
+    steps, seed, and prompt do not.
     """
     return (
         spec.get("variant", "distill"),
         spec.get("denoiser_quant"),
         tuple((str(path), float(strength)) for path, strength in spec.get("loras", ())),
+        bool(spec.get("stream_denoiser", False)),
     )
+
+
+def _as_bool(name: str, value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("1", "true", "yes", "on"):
+            return True
+        if text in ("0", "false", "no", "off", ""):
+            return False
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise SpecError(f"field {name!r} must be a boolean")
 
 
 def _as_int(name: str, value) -> int:

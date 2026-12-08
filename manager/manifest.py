@@ -6,7 +6,17 @@ import csv
 import hashlib
 import io
 
-CSV_COLUMNS = ("prompt", "image", "lora", "output", "seed", "width", "height", "steps")
+CSV_COLUMNS = (
+    "prompt",
+    "image",
+    "lora",
+    "output",
+    "seed",
+    "width",
+    "height",
+    "steps",
+    "stream_denoiser",
+)
 
 ROW_DEFAULTS = {
     "image": None,
@@ -16,7 +26,11 @@ ROW_DEFAULTS = {
     "steps": 16,
     "seed": 0,
     "output_dir": "",
+    "stream_denoiser": False,
 }
+
+TRUE_WORDS = ("1", "true", "yes", "on")
+FALSE_WORDS = ("0", "false", "no", "off")
 
 
 def derive_seed(base_seed: int, prompt: str, image: str | None) -> int:
@@ -79,6 +93,7 @@ def _row(
     height: int,
     steps: int,
     line: int,
+    stream_denoiser: bool = False,
 ) -> dict:
     return {
         "prompt": prompt,
@@ -89,6 +104,7 @@ def _row(
         "width": width,
         "height": height,
         "steps": steps,
+        "stream_denoiser": stream_denoiser,
         "line": line,
     }
 
@@ -111,6 +127,7 @@ def _parse_txt(text: str, defaults: dict) -> tuple[list[dict], list[str]]:
                 defaults.get("height", 1024),
                 defaults.get("steps", 16),
                 line,
+                bool(defaults.get("stream_denoiser", False)),
             )
         )
     return rows, _duplicate_errors(rows)
@@ -159,6 +176,16 @@ def _parse_csv(text: str, defaults: dict) -> tuple[list[dict], list[str]]:
             seed = derive_seed(defaults.get("seed", 0), prompt, image)
 
         output = (raw.get("output") or "").strip() or _default_output(defaults, line, prompt)
+
+        stream_text = (raw.get("stream_denoiser") or "").strip().lower()
+        stream = bool(defaults.get("stream_denoiser", False))
+        if stream_text in TRUE_WORDS:
+            stream = True
+        elif stream_text in FALSE_WORDS:
+            stream = False
+        elif stream_text:
+            errors.append(f"line {line}: bad value in column stream_denoiser")
+
         rows.append(
             _row(
                 prompt,
@@ -170,6 +197,7 @@ def _parse_csv(text: str, defaults: dict) -> tuple[list[dict], list[str]]:
                 numbers["height"],
                 numbers["steps"],
                 line,
+                stream,
             )
         )
     errors.extend(_duplicate_errors(rows))

@@ -28,6 +28,7 @@ BATCH_DEFAULTS = {
     "steps": 16,
     "seed": 0,
     "output_dir": "",
+    "stream_denoiser": False,
 }
 
 ACTIVE_STATES = (State.QUEUED, State.WAITING, State.RUNNING)
@@ -313,6 +314,7 @@ def _row_spec(row: dict) -> dict:
         "steps": row["steps"],
         "seed": row["seed"],
         "output": row["output"],
+        "stream_denoiser": bool(row.get("stream_denoiser")),
     }
     if row["image"]:
         spec["images"] = [row["image"]]

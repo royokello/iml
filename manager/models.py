@@ -119,6 +119,9 @@ def ensure(manager, job, loader=None) -> None:
                 for key in missing:
                     if job.kind is Kind.DENOISE and key == denoise_key(job.spec):
                         manager.denoiser_mix[key] = mix
+                        manager.denoiser_streamed[key] = bool(
+                            job.spec.get("stream_denoiser")
+                        )
     place(manager, keys)
 
 
@@ -141,8 +144,21 @@ def _evict_others(manager, keys: set, job) -> None:
 
 
 def place(manager, keys) -> None:
-    """Move the keys onto the card and attach the encoder services."""
+    """Move the keys onto the card and attach the encoder services.
+
+    A streamed denoiser keeps its quantized buffers pinned in host memory, but
+    every other tensor must be on the card before a step runs. Skipping the
+    move leaves the modulation linears and the norms on the CPU, and the first
+    multiply fails with a device mismatch.
+    """
     for key in keys:
+        if _streamed(manager, key):
+            module = _module(manager, key)
+            if module is not None:
+                _stream_to(module, "cuda")
+            with manager.model_lock:
+                manager.model_devices[key] = "stream"
+            continue
         moved = _move(manager, key, "cuda")
         if moved and key.startswith(TEXT_PREFIX):
             _attach_text_service(manager)
@@ -158,6 +174,13 @@ def offload(manager, keys) -> set:
     keys = set(keys)
     with manager.model_lock:
         for key in keys:
+            if _streamed(manager, key):
+                module = _module(manager, key)
+                if module is not None:
+                    _stream_to(module, "cpu")
+                manager.model_devices[key] = "stream"
+                moved.add(key)
+                continue
             if _move(manager, key, "cpu"):
                 moved.add(key)
             manager.model_devices[key] = "cpu"
@@ -241,6 +264,23 @@ def _stale(manager, job, key: str) -> bool:
     return manager.denoiser_mix.get(key) != mix_of(job.spec)
 
 
+def _streamed(manager, key: str) -> bool:
+    return bool(manager.denoiser_streamed.get(key))
+
+
+def _stream_to(module, device: str) -> None:
+    """Move every tensor of a streamed model that is not a streamed weight.
+
+    The packed quantized buffers stay pinned in host memory, because
+    `move_unstreamed_modules_to` skips the streamed linears. Everything else,
+    such as the modulation linears, the norms, the embedders, and the LoRA
+    factors, follows the device.
+    """
+    from utils.quant.streaming import move_unstreamed_modules_to
+
+    move_unstreamed_modules_to(module, device)
+
+
 def _move(manager, key: str, device: str) -> bool:
     module = _module(manager, key)
     if module is None:
@@ -286,6 +326,7 @@ def _release_locked(manager, keys: set) -> set:
         else:
             manager.denoisers.pop(key, None)
             manager.denoiser_mix.pop(key, None)
+            manager.denoiser_streamed.pop(key, None)
         manager.model_devices.pop(key, None)
     return dropped
 
@@ -321,10 +362,14 @@ def load_denoiser(manager, spec: dict):
 
     root = roots.server_root(manager)
     print(f"  * loading the gen denoiser for {denoise_key(spec)} ...")
+    stream = bool(spec.get("stream_denoiser"))
+    if stream:
+        print("  * streaming the denoiser blocks from host memory ...")
     transformer = load_flux3_denoiser(
         resolve_model_root(root) / "transformer",
         spec["denoiser_quant"],
         spec["variant"],
+        stream_denoiser=stream,
     )
     loras = {
         str(resolve_under(root, path)): strength for path, strength in spec["loras"]

@@ -50,6 +50,7 @@ class DashboardTests(ManagerTestCase):
         html = create_app(manager).test_client().get("/").get_data(as_text=True)
         for marker in (
             'id="gen-form"',
+            'name="stream_denoiser"',
             'id="train-form"',
             'id="manifest-form"',
             'id="requests"',

@@ -31,6 +31,25 @@ class SpecTests(unittest.TestCase):
         second = parse_spec("gen", {"output": "a.png", "prompt": "a cat", "loras": [("x.safetensors", 1.0)]})
         self.assertNotEqual(gen_group_key(first), gen_group_key(second))
 
+    def test_stream_denoiser_defaults_off(self):
+        spec = parse_spec("gen", {"output": "a.png", "prompt": "a cat"})
+        self.assertFalse(spec["stream_denoiser"])
+
+    def test_stream_denoiser_accepts_text(self):
+        spec = parse_spec("gen", {"output": "a.png", "prompt": "a cat", "stream_denoiser": "true"})
+        self.assertTrue(spec["stream_denoiser"])
+
+    def test_stream_denoiser_rejects_a_bad_value(self):
+        with self.assertRaises(SpecError):
+            parse_spec("gen", {"output": "a.png", "prompt": "a cat", "stream_denoiser": "maybe"})
+
+    def test_gen_group_key_tracks_the_stream_mode(self):
+        first = parse_spec("gen", {"output": "a.png", "prompt": "a cat"})
+        second = parse_spec(
+            "gen", {"output": "a.png", "prompt": "a cat", "stream_denoiser": True}
+        )
+        self.assertNotEqual(gen_group_key(first), gen_group_key(second))
+
     def test_gen_unknown_field_is_named(self):
         with self.assertRaises(SpecError) as caught:
             parse_spec("gen", {"output": "a.png", "prompt": "a cat", "bogus": 1})

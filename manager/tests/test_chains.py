@@ -42,6 +42,16 @@ class PlanTest(unittest.TestCase):
         denoise = [step for step in plan if step["step"] is Kind.DENOISE][0]
         self.assertEqual(denoise["args"]["seed"], image_seed(895564540, "000269"))
 
+    def test_plan_carries_the_stream_mode_to_the_denoise(self):
+        plan = chains.plan({**self.spec, "stream_denoiser": True})
+        denoise = [step for step in plan if step["step"] is Kind.DENOISE][0]
+        self.assertTrue(denoise["args"]["stream_denoiser"])
+
+    def test_plan_defaults_the_denoise_to_resident(self):
+        plan = chains.plan(self.spec)
+        denoise = [step for step in plan if step["step"] is Kind.DENOISE][0]
+        self.assertFalse(denoise["args"]["stream_denoiser"])
+
     def test_plan_args_use_files_inside_the_stage_folder(self):
         plan = chains.plan(self.spec)
         te = plan[0]["args"]

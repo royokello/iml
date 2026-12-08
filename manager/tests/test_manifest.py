@@ -67,3 +67,15 @@ class ManifestTests(unittest.TestCase):
         rows, errors = parse_manifest("p.csv", data, {})
         self.assertEqual(errors, [])
         self.assertEqual(rows[0]["loras"], (("a.safetensors", 0.8), ("b.safetensors", 1.0)))
+
+    def test_stream_denoiser_column(self):
+        data = b"prompt,stream_denoiser\na,1\nb,0\nc,\nd,true\n"
+        rows, errors = parse_manifest("p.csv", data, {})
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [row["stream_denoiser"] for row in rows], [True, False, False, True]
+        )
+
+    def test_bad_stream_denoiser_reports_line(self):
+        rows, errors = parse_manifest("p.csv", b"prompt,stream_denoiser\na,maybe\n", {})
+        self.assertTrue(any("stream_denoiser" in error for error in errors))

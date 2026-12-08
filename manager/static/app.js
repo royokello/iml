@@ -55,6 +55,10 @@ function specFromForm(form) {
   const spec = {};
   for (const [key, value] of new FormData(form).entries()) {
     if (value === "") continue;
+    if (key === "stream_denoiser") {
+      spec[key] = true;
+      continue;
+    }
     spec[key] = ["width", "height", "steps", "seed", "rank", "alpha", "target_res"].includes(key)
       ? Number(value)
       : ["lr"].includes(key)
@@ -136,7 +140,12 @@ function renderGpu() {
   setPlain("gpu-power", has(sample.power_w) ? `${sample.power_w.toFixed(0)} W` : "--");
   setPlain("gpu-free", has(state.free_bytes) ? bytes(state.free_bytes) : "--");
   setPlain("gpu-peak", has(state.peak_bytes) ? bytes(state.peak_bytes) : "--");
-  setPlain("gpu-loaded", (state.models || []).map((item) => item.key).join(" ") || "none");
+  setPlain(
+    "gpu-loaded",
+    (state.models || [])
+      .map((item) => (item.device === "stream" ? `${item.key} (stream)` : item.key))
+      .join(" ") || "none",
+  );
 }
 
 function connectMetrics() {

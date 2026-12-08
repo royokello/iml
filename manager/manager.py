@@ -42,6 +42,7 @@ class Manager:
     vae: object = None
     denoisers: dict = field(default_factory=dict)
     denoiser_mix: dict = field(default_factory=dict)
+    denoiser_streamed: dict = field(default_factory=dict)
     model_devices: dict = field(default_factory=dict)
     governor: object = None
     log_handles: dict = field(default_factory=dict)
