@@ -3,109 +3,231 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IML manager</title>
+<title>OMLKit manager</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main id="dashboard">
-  <header>
-    <h1>IML manager</h1>
-    <span id="roots"></span>
+<main id="dashboard" class="sheet">
+
+  <header class="band span-12">
+    <div class="band-mark">
+      <span class="logo">OMLKIT</span>
+      <span class="band-slash">//</span>
+      <span class="band-title">管制</span>
+      <span class="band-sub">manager</span>
+    </div>
+    <div class="band-meta">
+      <span class="link" id="link"><i class="dot"></i><b>LIVE</b></span>
+      <span class="band-root" id="roots"></span>
+      <span class="band-clock" id="clock">--:--:--</span>
+    </div>
+    <div class="band-stripes" aria-hidden="true"></div>
   </header>
 
-  <section id="gpu">
-    <h2>GPU</h2>
-    <p id="gpu-text"></p>
+  <section class="panel paper span-6" id="gpu">
+    <div class="panel-head">
+      <h2><b>01</b> GPU</h2>
+      <span class="jp">温度</span>
+    </div>
+    <div class="readout">
+      <div class="temp"><span id="gpu-temp">--</span><small>°C</small></div>
+      <div class="star" id="gpu-star" aria-hidden="true"></div>
+      <div class="readout-side">
+        <div class="meter">
+          <span class="meter-label">使用率</span>
+          <div class="cells" id="gpu-util-bar" data-count="20"></div>
+          <span class="meter-value" id="gpu-util">--%</span>
+        </div>
+        <div class="meter">
+          <span class="meter-label">VRAM</span>
+          <div class="cells" id="gpu-vram-bar" data-count="32"></div>
+          <span class="meter-value" id="gpu-vram">--</span>
+        </div>
+      </div>
+    </div>
+    <dl class="spec">
+      <div><dt>power</dt><dd id="gpu-power">--</dd></div>
+      <div><dt>free</dt><dd id="gpu-free">--</dd></div>
+      <div><dt>peak</dt><dd id="gpu-peak">--</dd></div>
+      <div><dt>loaded</dt><dd id="gpu-loaded">none</dd></div>
+    </dl>
+    <div class="ticks" aria-hidden="true"></div>
   </section>
 
-  <section id="limits">
-    <h2>Limits</h2>
-    <p id="limits-text">Concurrent jobs. 0 means no per-kind limit.</p>
-    <label>max active jobs <input id="limit-max_active_jobs" type="number" min="1"></label>
-    <label>max training jobs <input id="limit-max_training_jobs" type="number" min="0"></label>
-    <label>max text encoder jobs <input id="limit-max_te_jobs" type="number" min="0"></label>
-    <label>max VAE jobs <input id="limit-max_vae_jobs" type="number" min="0"></label>
-    <label>max denoise jobs <input id="limit-max_denoise_jobs" type="number" min="0"></label>
-    <label>cache <input id="cache" placeholder="te-q8, vae, distill-q4-max"></label>
+  <section class="panel ink span-3" id="limits">
+    <div class="panel-head">
+      <h2><b>02</b> LIMITS</h2>
+      <span class="jp">制限</span>
+    </div>
+    <div class="receipt">
+      <p class="receipt-label">thermal</p>
+      <label class="row">
+        <span class="row-name">max temp</span>
+        <span class="leader"></span>
+        <input id="thermal-max_temp" type="number" min="0" placeholder="off">
+      </label>
+      <label class="row">
+        <span class="row-name">poll s</span>
+        <span class="leader"></span>
+        <input id="thermal-temp_poll" type="number" min="1" step="0.5">
+      </label>
+      <div class="cut" aria-hidden="true"></div>
+      <p class="receipt-label">concurrency</p>
+      <label class="row">
+        <span class="row-name">max active</span>
+        <span class="leader"></span>
+        <input id="limit-max_active_jobs" type="number" min="1">
+      </label>
+      <label class="row">
+        <span class="row-name">max train</span>
+        <span class="leader"></span>
+        <input id="limit-max_training_jobs" type="number" min="0">
+      </label>
+      <label class="row">
+        <span class="row-name">max te</span>
+        <span class="leader"></span>
+        <input id="limit-max_te_jobs" type="number" min="0">
+      </label>
+      <label class="row">
+        <span class="row-name">max vae</span>
+        <span class="leader"></span>
+        <input id="limit-max_vae_jobs" type="number" min="0">
+      </label>
+      <label class="row">
+        <span class="row-name">max denoise</span>
+        <span class="leader"></span>
+        <input id="limit-max_denoise_jobs" type="number" min="0">
+      </label>
+    </div>
+    <p class="note">0 leaves the kind uncapped. empty max temp turns cooling off.</p>
     <p id="limits-error" class="error"></p>
-  </section>
-
-  <section id="thermal">
-    <h2>Thermal</h2>
-    <p>Denoise cooldown. Empty or 0 turns it off.</p>
-    <label>max temp C <input id="thermal-max_temp" type="number" min="0" placeholder="off"></label>
-    <label>poll seconds <input id="thermal-temp_poll" type="number" min="1" step="0.5"></label>
     <p id="thermal-error" class="error"></p>
+    <div class="barcode" aria-hidden="true"></div>
+    <p class="barcode-no">NO. 002 — 5054</p>
   </section>
 
-  <section id="active">
-    <h2>Active</h2>
-    <ul id="active-list"></ul>
+  <section class="panel ink span-3" id="cache-panel">
+    <div class="panel-head">
+      <h2><b>03</b> CACHE</h2>
+      <span class="jp">常駐</span>
+    </div>
+    <div class="tickets" id="cache-chips"></div>
+    <label class="field">
+      <span>cache keys</span>
+      <input id="cache" placeholder="te-q8, vae, distill-q4-max">
+    </label>
+    <p class="note">comma separated. one entry per variant and quant.</p>
+    <div class="checker" aria-hidden="true"></div>
   </section>
 
-  <section id="jobs">
-    <h2>Jobs</h2>
-    <table>
-      <thead>
-        <tr><th>#</th><th>kind</th><th>state</th><th>stage</th><th>progress</th><th>peak</th><th>error</th><th></th></tr>
-      </thead>
-      <tbody id="job-rows"></tbody>
-    </table>
+  <section class="panel run span-12" id="active">
+    <div class="panel-head">
+      <h2><b>04</b> RUNNING</h2>
+      <span class="jp">実行中</span>
+      <span class="panel-tail" id="active-count">0</span>
+    </div>
+    <ul id="active-list" class="active-list"></ul>
   </section>
 
-  <section id="submit">
-    <h2>Submit</h2>
-    <form id="gen-form">
-      <h3>gen</h3>
-      <label>prompt <textarea name="prompt" required></textarea></label>
-      <label>image <input name="image" placeholder="dig/example/000001.png"></label>
-      <label>lora <input name="lora" placeholder="flux3/loras/p/models/001024.safetensors:0.8"></label>
-      <label>width <input name="width" type="number" value="1024"></label>
-      <label>height <input name="height" type="number" value="1024"></label>
-      <label>steps <input name="steps" type="number" value="16"></label>
-      <label>seed <input name="seed" type="number" value="0"></label>
-      <label>output <input name="output" placeholder="outputs/a.png" required></label>
-      <button type="submit">Run gen</button>
-    </form>
-
-    <form id="train-form">
-      <h3>train</h3>
-      <label>project <input name="project" placeholder="flux3/loras/my-project" required></label>
-      <label>sources <input name="sources" placeholder="dig/example"></label>
-      <label>trigger <input name="trigger" required></label>
-      <label>steps <input name="steps" type="number" value="512"></label>
-      <label>rank <input name="rank" type="number" value="16"></label>
-      <label>alpha <input name="alpha" type="number" value="8"></label>
-      <label>lr <input name="lr" type="number" step="0.00001" value="0.0001"></label>
-      <label>target res <input name="target_res" type="number" value="512"></label>
-      <button type="submit">Run train</button>
-    </form>
+  <section class="panel ink span-8" id="jobs">
+    <div class="panel-head">
+      <h2><b>05</b> QUEUE</h2>
+      <span class="counts" id="queue-counts">0 queued</span>
+      <span class="jp">キュー</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>kind</th><th>state</th><th>stage</th><th>progress</th><th>peak</th><th>error</th><th></th></tr>
+        </thead>
+        <tbody id="job-rows"></tbody>
+      </table>
+    </div>
   </section>
 
-  <section id="manifest">
-    <h2>Prompt manifest</h2>
-    <form id="manifest-form">
-      <label>file <input name="file" type="file" accept=".txt,.csv" required></label>
-      <label>defaults <textarea name="defaults">{}</textarea></label>
-      <button type="submit">Queue rows</button>
-    </form>
-    <p id="manifest-result"></p>
-  </section>
-
-  <section id="sync">
-    <h2>Sync</h2>
-    <ul id="requests"></ul>
-  </section>
-
-  <section id="artifacts">
-    <h2>Artifacts</h2>
-    <div id="artifact-list"></div>
-  </section>
-
-  <section id="log">
-    <h2>Log</h2>
+  <section class="panel paper span-4" id="log">
+    <div class="panel-head">
+      <h2><b>06</b> LOG</h2>
+      <span class="tag" id="log-id">--</span>
+      <span class="jp">記録</span>
+    </div>
     <pre id="log-text"></pre>
   </section>
+
+  <section class="panel paper span-4" id="submit">
+    <div class="panel-head">
+      <h2><b>07</b> GEN</h2>
+      <span class="jp">生成</span>
+    </div>
+    <form id="gen-form" class="form">
+      <label class="field full"><span>prompt</span><textarea name="prompt" required></textarea></label>
+      <label class="field"><span>image</span><input name="image" placeholder="dig/example/000001.png"></label>
+      <label class="field"><span>lora</span><input name="lora" placeholder="path/001024.safetensors:0.8"></label>
+      <label class="field"><span>width</span><input name="width" type="number" value="1024"></label>
+      <label class="field"><span>height</span><input name="height" type="number" value="1024"></label>
+      <label class="field"><span>steps</span><input name="steps" type="number" value="16"></label>
+      <label class="field"><span>seed</span><input name="seed" type="number" value="0"></label>
+      <label class="field full"><span>output</span><input name="output" placeholder="outputs/a.png" required></label>
+      <button type="submit" class="stamp">RUN GEN</button>
+      <p class="error full" id="gen-error"></p>
+    </form>
+  </section>
+
+  <section class="panel paper span-4" id="train">
+    <div class="panel-head">
+      <h2><b>08</b> TRAIN</h2>
+      <span class="jp">学習</span>
+    </div>
+    <form id="train-form" class="form">
+      <label class="field full"><span>project</span><input name="project" placeholder="flux3/loras/my-project" required></label>
+      <label class="field full"><span>sources</span><input name="sources" placeholder="dig/example"></label>
+      <label class="field full"><span>trigger</span><input name="trigger" required></label>
+      <label class="field"><span>steps</span><input name="steps" type="number" value="512"></label>
+      <label class="field"><span>rank</span><input name="rank" type="number" value="16"></label>
+      <label class="field"><span>alpha</span><input name="alpha" type="number" value="8"></label>
+      <label class="field"><span>lr</span><input name="lr" type="number" step="0.00001" value="0.0001"></label>
+      <label class="field"><span>target res</span><input name="target_res" type="number" value="512"></label>
+      <button type="submit" class="stamp">RUN TRAIN</button>
+      <p class="error full" id="train-error"></p>
+    </form>
+  </section>
+
+  <section class="panel paper span-4" id="manifest">
+    <div class="panel-head">
+      <h2><b>09</b> MANIFEST</h2>
+      <span class="jp">一括</span>
+    </div>
+    <form id="manifest-form" class="form">
+      <label class="field full"><span>file</span><input name="file" type="file" accept=".txt,.csv" required></label>
+      <label class="field full"><span>defaults</span><textarea name="defaults">{}</textarea></label>
+      <button type="submit" class="stamp">QUEUE ROWS</button>
+      <p class="full" id="manifest-result"></p>
+    </form>
+  </section>
+
+  <section class="panel ink span-6" id="sync">
+    <div class="panel-head">
+      <h2><b>10</b> SYNC</h2>
+      <span class="jp">転送</span>
+    </div>
+    <ul id="requests" class="requests"></ul>
+  </section>
+
+  <section class="panel ink span-6" id="artifacts">
+    <div class="panel-head">
+      <h2><b>11</b> ARTIFACTS</h2>
+      <span class="jp">成果物</span>
+    </div>
+    <div id="artifact-list" class="artifacts"></div>
+  </section>
+
+  <footer class="band foot span-12">
+    <span>OMLKit // 管制</span>
+    <span class="foot-line" aria-hidden="true"></span>
+    <span id="port">PORT --</span>
+    <span class="barcode small" aria-hidden="true"></span>
+  </footer>
+
 </main>
 <script src="/static/app.js"></script>
 </body>

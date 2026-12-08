@@ -29,3 +29,31 @@ class DashboardTests(ManagerTestCase):
         self.assertIn('id="active-list"', html)
         self.assertIn("<th>#</th>", html)
         self.assertIn("<th>stage</th>", html)
+
+    def test_page_is_an_instrument_sheet(self):
+        manager, _ = self.make()
+        html = create_app(manager).test_client().get("/").get_data(as_text=True)
+        for marker in (
+            'class="sheet"',
+            'id="gpu-temp"',
+            'id="gpu-util"',
+            'id="gpu-vram"',
+            'id="gpu-star"',
+            'id="queue-counts"',
+            'id="cache-chips"',
+            'id="log-id"',
+        ):
+            self.assertIn(marker, html)
+
+    def test_page_keeps_every_control(self):
+        manager, _ = self.make()
+        html = create_app(manager).test_client().get("/").get_data(as_text=True)
+        for marker in (
+            'id="gen-form"',
+            'id="train-form"',
+            'id="manifest-form"',
+            'id="requests"',
+            'id="artifact-list"',
+            'id="log-text"',
+        ):
+            self.assertIn(marker, html)
