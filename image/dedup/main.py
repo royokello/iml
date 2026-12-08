@@ -29,6 +29,7 @@ TARGET_SET_CHOICES: tuple[str, ...] = ("balanced", "weighted")
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Group near-duplicate images with dHash.")
     p.add_argument("-i", "--input", required=True, type=Path, help="Directory to scan for images.")
+    p.add_argument("--recursive", action="store_true", default=False, help="Scan subdirectories too. Default scans only the input folder.")
     p.add_argument(
         "-o",
         "--output",
@@ -603,7 +604,7 @@ def main() -> None:
     if args.dhash_threshold < 0 or args.dhash_threshold > max_threshold:
         sys.exit(f"ERROR: --dhash-threshold must be in [0, {max_threshold}] for --dhash-size {args.dhash_size}.")
 
-    items, _ = scan_images(root, args.dhash_size, mode="grey")
+    items, _ = scan_images(root, args.dhash_size, mode="grey", recursive=args.recursive)
     partitions = build_partitions(items, args.first_set, args.second_set, report=False)
     if args.first_set is None:
         print("comparison sets: global")

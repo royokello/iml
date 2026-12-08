@@ -217,12 +217,13 @@ def partition_items(
     return [partition.items for partition in build_partitions(items, first_set, second_set, report=report)]
 
 
-def scan_images(root: Path, hash_size: int, max_cache: int = 32, mode: str = "grey", progress_cb=None) -> tuple[ImageItems, dict[str, dict[str, bytes]]]:
+def scan_images(root: Path, hash_size: int, max_cache: int = 32, mode: str = "grey", progress_cb=None, recursive: bool = False) -> tuple[ImageItems, dict[str, dict[str, bytes]]]:
     items: ImageItems = []
     pixel_cache: dict[str, dict[str, bytes]] = {}
     total = 0
     skipped = 0
-    for path in root.rglob("*"):
+    paths = root.rglob("*") if recursive else root.iterdir()
+    for path in paths:
         if not path.is_file() or path.suffix.lower() not in IMAGE_EXTS:
             continue
         try:

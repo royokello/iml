@@ -49,7 +49,9 @@ def _scan_thread(session_id: str, root_path: Path, session_dir: Path, recursive:
             with _sessions_lock:
                 if session_id in _sessions:
                     _sessions[session_id]["progress"]["current"] = n
-        items, pixel_cache = scan_images(root_path, hash_size=hash_size, mode=mode, progress_cb=_progress)
+        items, pixel_cache = scan_images(
+            root_path, hash_size=hash_size, mode=mode, progress_cb=_progress, recursive=True
+        )
 
         with _sessions_lock:
             if session_id in _sessions:

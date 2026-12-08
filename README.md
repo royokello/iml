@@ -262,6 +262,7 @@ Notes:
   - `python -m image.dedup.main --input "images" --output "images_dedup" --sharpness-weight 1.0 --exposure-weight 0.4 --noise-weight 0.3 --artifact-weight 0.55`
 - Useful args
   - `--input`, `-o/--output`
+  - `--recursive` (default: off; scans only the input folder)
   - `--dhash-size`, `--dhash-threshold`
   - `--target`
   - `--target-set` (default `weighted`; only relevant with `--target` and sets)

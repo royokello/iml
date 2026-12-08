@@ -107,7 +107,7 @@ def main() -> None:
         sys.exit("ERROR: --target must be >= 1.")
 
     max_threshold = DHASH_SIZE * DHASH_SIZE
-    items = scan_images(root, DHASH_SIZE)
+    items = scan_images(root, DHASH_SIZE, recursive=True)
     if not items:
         sys.exit("ERROR: no images found.")
     if args.target > len(items):
