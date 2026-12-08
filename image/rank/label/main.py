@@ -7,7 +7,11 @@ import argparse
 from flask import Flask, jsonify, render_template, request, send_from_directory
 from PIL import Image
 
+from utils.web.sheet import mount
+
 app = Flask(__name__)
+
+mount(app)
 
 album_dir = ""
 src_dir = ""

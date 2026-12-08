@@ -13,11 +13,15 @@ from typing import Any, Dict, List
 
 from flask import Flask, jsonify, render_template, request, send_file
 
+from utils.web.sheet import mount
+
 app = Flask(
     __name__,
     template_folder=str(Path(__file__).resolve().parent / "templates"),
     static_folder=str(Path(__file__).resolve().parent / "static"),
 )
+
+mount(app)
 
 SCAN_RESULT: List[Dict[str, Any]] = []  # Stores [{"folder_path": str, "images": [str]}]
 _IMG_CACHE: "OrderedDict[str, bytes]" = OrderedDict()  # ref string -> decoded bytes

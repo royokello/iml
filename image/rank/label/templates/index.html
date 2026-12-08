@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>OMLKit</title>
+  <link rel="stylesheet" href="/sheet/sheet.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='script.js') }}" defer></script>
   <script>
@@ -17,72 +18,113 @@
   </script>
 </head>
 <body>
-  <div class="header">
-    <h1>OMLKit</h1>
-    <div class="heading">Rank Labeller</div>
-    <div class="subtitle">{{ album_name }}</div>
-    <div class="counters">Total Images: {{ total_images }} | Total Labels: {{ total_labels }}</div>
-  </div>
-
-  <div class="main-container">
-    <div class="image-section">
-      <h2>Image 1</h2>
-      <div class="image-controls">
-        <button class="randomize-button" onclick="randomizeImage(1)">Randomize Image 1</button>
-        <div class="image-nav">
-          <button class="randomize-button" onclick="prevImage(1)">Prev</button>
-          <button class="randomize-button" onclick="nextImage(1)">Next</button>
-        </div>
+  <main class="sheet">
+    <header class="band span-12">
+      <div class="band-mark">
+        <span class="logo">OMLKIT</span>
+        <span class="band-slash">//</span>
+        <span class="band-title">順位</span>
+        <span class="band-sub">rank</span>
       </div>
-      <img id="image-1" class="image-container" src="" alt="Image 1">
-    </div>
-
-    <div class="central-controls">
-      <button id="random-pair-button" class="random-pair-button" onclick="getRandomPair()">Get Random Pair</button>
-      <button id="following-pair-button" class="random-pair-button" onclick="getFollowingPair()">Get Following Pair</button>
-      <button id="switch-button" class="switch-button" onclick="switchImages()">Switch Images</button>
-
-      <div class="labels-container">
-        <h3>Select Label</h3>
-        <button class="label-button label-left" onclick="addLabel('left')">Left is Better</button>
-        <button class="label-button label-right" onclick="addLabel('right')">Right is Better</button>
-        <div class="label-reasons">
-          <div class="label-reasons-title">Reason (required)</div>
-          {% for opt in label_options %}
-          <label class="label-reason-option">
-            <input type="radio" name="rank_reason" value="{{ opt }}">
-            <span>{{ opt.replace('_', ' ').title() }} (<span id="reason-{{ opt }}">{{ label_reason_stats.get(opt, 0) }}</span>)</span>
-          </label>
-          {% endfor %}
-        </div>
+      <div class="band-meta">
+        <span class="band-root">{{ album_name }}</span>
+        <span class="band-root">PORT 5000</span>
       </div>
+      <div class="band-stripes" aria-hidden="true"></div>
+    </header>
 
+    <section class="panel paper span-12">
+      <div class="panel-head">
+        <h2><b>01</b> PAIR</h2>
+        <span class="counters">Total Images: {{ total_images }} | Total Labels: {{ total_labels }}</span>
+        <span class="jp">ペア</span>
+      </div>
+      <div class="rank-pair">
+        <button id="random-pair-button" class="stamp" onclick="getRandomPair()">Get Random Pair</button>
+        <button id="following-pair-button" class="rank-btn" onclick="getFollowingPair()">Get Following Pair</button>
+        <button id="switch-button" class="rank-btn" onclick="switchImages()">Switch Images</button>
+      </div>
+    </section>
 
-      <div class="labels-summary">
-        <h3>Labels Summary</h3>
-        <div class="stat-item">
-          <span>Left is Better:</span>
+    <section class="panel paper span-6">
+      <div class="panel-head">
+        <h2><b>02</b> LEFT</h2>
+        <span class="jp">左</span>
+      </div>
+      <div class="rank-controls">
+        <button class="rank-btn" onclick="randomizeImage(1)">Randomize Image 1</button>
+        <button class="rank-btn" onclick="prevImage(1)">Prev</button>
+        <button class="rank-btn" onclick="nextImage(1)">Next</button>
+      </div>
+      <img id="image-1" class="rank-image" src="" alt="Image 1">
+    </section>
+
+    <section class="panel paper span-6">
+      <div class="panel-head">
+        <h2><b>03</b> RIGHT</h2>
+        <span class="jp">右</span>
+      </div>
+      <div class="rank-controls">
+        <button class="rank-btn" onclick="randomizeImage(2)">Randomize Image 2</button>
+        <button class="rank-btn" onclick="prevImage(2)">Prev</button>
+        <button class="rank-btn" onclick="nextImage(2)">Next</button>
+      </div>
+      <img id="image-2" class="rank-image" src="" alt="Image 2">
+    </section>
+
+    <section class="panel ink span-6">
+      <div class="panel-head">
+        <h2><b>04</b> LABEL</h2>
+        <span class="jp">判定</span>
+      </div>
+      <div class="rank-labels">
+        <button class="stamp rank-label" onclick="addLabel('left')">Left is Better</button>
+        <button class="stamp rank-label" onclick="addLabel('right')">Right is Better</button>
+      </div>
+      <div class="rank-reasons">
+        <p class="receipt-label">reason (required)</p>
+        {% for opt in label_options %}
+        <label class="rank-reason">
+          <input type="radio" name="rank_reason" value="{{ opt }}">
+          <span>{{ opt.replace('_', ' ').title() }} (<span id="reason-{{ opt }}">{{ label_reason_stats.get(opt, 0) }}</span>)</span>
+        </label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel ink span-6">
+      <div class="panel-head">
+        <h2><b>05</b> SUMMARY</h2>
+        <span class="jp">統計</span>
+      </div>
+      <div class="receipt">
+        <label class="row">
+          <span class="row-name">left is better</span>
+          <span class="leader"></span>
           <span id="left-count">{{ label_stats.left }}</span>
-        </div>
-        <div class="stat-item">
-          <span>Right is Better:</span>
+        </label>
+        <label class="row">
+          <span class="row-name">right is better</span>
+          <span class="leader"></span>
           <span id="right-count">{{ label_stats.right }}</span>
+        </label>
+        <div class="cut" aria-hidden="true"></div>
+        {% for opt in label_options %}
+        <div class="row">
+          <span class="row-name">{{ opt.replace('_', ' ') }}</span>
+          <span class="leader"></span>
+          <span>{{ label_reason_stats.get(opt, 0) }}</span>
         </div>
+        {% endfor %}
       </div>
+    </section>
 
-    </div>
-
-    <div class="image-section">
-      <h2>Image 2</h2>
-      <div class="image-controls">
-        <button class="randomize-button" onclick="randomizeImage(2)">Randomize Image 2</button>
-        <div class="image-nav">
-          <button class="randomize-button" onclick="prevImage(2)">Prev</button>
-          <button class="randomize-button" onclick="nextImage(2)">Next</button>
-        </div>
-      </div>
-      <img id="image-2" class="image-container" src="" alt="Image 2">
-    </div>
-  </div>
+    <footer class="band foot span-12">
+      <span>OMLKit // 順位</span>
+      <span class="foot-line" aria-hidden="true"></span>
+      <span>PORT 5000</span>
+      <span class="barcode small" aria-hidden="true"></span>
+    </footer>
+  </main>
 </body>
 </html>

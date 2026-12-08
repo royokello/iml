@@ -18,6 +18,17 @@ class DashboardTests(ManagerTestCase):
         self.assertNotIn("http://", html)
         self.assertNotIn("https://", html)
 
+    def test_page_links_the_shared_sheet(self):
+        manager, _ = self.make()
+        html = create_app(manager).test_client().get("/").get_data(as_text=True)
+        self.assertIn('href="/sheet/sheet.css"', html)
+
+    def test_shared_sheet_is_served(self):
+        manager, _ = self.make()
+        response = create_app(manager).test_client().get("/sheet/sheet.css")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(".panel-head", response.get_data(as_text=True))
+
     def test_page_has_no_residency_controls(self):
         manager, _ = self.make()
         html = create_app(manager).test_client().get("/").get_data(as_text=True)

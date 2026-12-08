@@ -5,6 +5,8 @@ import random
 from flask import Flask, render_template, request, redirect, url_for, flash, send_from_directory
 from pathlib import Path
 
+from utils.web.sheet import mount
+
 BASE_DIR = Path(__file__).resolve().parent
 
 app = Flask(
@@ -13,6 +15,8 @@ app = Flask(
     static_folder=str(BASE_DIR / "static"),
     template_folder=str(BASE_DIR / "templates"),
 )
+
+mount(app)
 
 print("Static folder:", app.static_folder)
 print("Has style.css:", os.path.exists(os.path.join(app.static_folder, "style.css")))

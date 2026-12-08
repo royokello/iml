@@ -4,61 +4,73 @@
 <head>
   <meta charset="utf-8" />
   <title>OMLKit Generate</title>
+  <link rel="stylesheet" href="/sheet/sheet.css" />
   <link rel="stylesheet" href="/static/styles/generate.css" />
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap" rel="stylesheet" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
 </head>
 
 <body>
-  <div class="app" id="app">
+  <main class="sheet" id="app">
+    <header class="band span-12">
+      <div class="band-mark">
+        <span class="logo">OMLKIT</span>
+        <span class="band-slash">//</span>
+        <span class="band-title">生成</span>
+        <span class="band-sub">generate</span>
+      </div>
+      <div class="band-meta"><span class="band-root">PORT 5053</span></div>
+      <div class="band-stripes" aria-hidden="true"></div>
+    </header>
 
-    <!-- Left Pane -->
-    <aside class="pane pane-left">
-      <div class="pane-scroll">
-        <h1 class="logo">OMLKit</h1>
-
-        <section class="section">
-          <h3 class="section-title">Model</h3>
-          <select id="model-select" class="input">
-            <option value="flux-4b">Flux 2 4B</option>
-            <option value="flux-9b">Flux 2 9B</option>
-            <option value="flux3">Flux 3 Klein</option>
-            <option value="ideogram">Ideogram</option>
-            <option value="anima">Anima</option>
-          </select>
-        </section>
-
-        <section class="section" id="variant-section">
-          <h3 class="section-title">Variant</h3>
-          <div id="variant-flux" class="toggle-row">
-            <button id="variant-distill" class="btn-variant active" data-variant="distill">Distill</button>
-            <button id="variant-base" class="btn-variant" data-variant="base">Base</button>
-          </div>
-          <div id="variant-anima" style="display:none">
-            <select id="anima-variant" class="input">
-              <option value="base">Base</option>
-              <option value="aesthetic">Aesthetic</option>
-              <option value="turbo">Turbo</option>
-              <option value="preview">Preview</option>
+    <div class="stack span-4">
+      <section class="panel paper">
+        <div class="panel-head">
+          <h2><b>01</b> MODEL</h2>
+          <span class="jp">モデル</span>
+        </div>
+        <div class="gen-stack">
+          <label class="field full">
+            <span>model</span>
+            <select id="model-select" class="input">
+              <option value="flux-4b">Flux 2 4B</option>
+              <option value="flux-9b">Flux 2 9B</option>
+              <option value="flux3">Flux 3 Klein</option>
+              <option value="ideogram">Ideogram</option>
+              <option value="anima">Anima</option>
             </select>
+          </label>
+          <div class="field full" id="variant-section">
+            <span>variant</span>
+            <div id="variant-flux" class="gen-toggle">
+              <button id="variant-distill" class="gen-btn active" data-variant="distill">Distill</button>
+              <button id="variant-base" class="gen-btn" data-variant="base">Base</button>
+            </div>
+            <div id="variant-anima" style="display:none">
+              <select id="anima-variant" class="input">
+                <option value="base">Base</option>
+                <option value="aesthetic">Aesthetic</option>
+                <option value="turbo">Turbo</option>
+                <option value="preview">Preview</option>
+              </select>
+            </div>
           </div>
-        </section>
-
-        <section class="section">
-          <h3 class="section-title">Quantization</h3>
-          <div class="field">
-            <label for="text-quant">Text Encoder</label>
+          <label class="field">
+            <span>text quant</span>
             <select id="text-quant" class="input"><option value="">Loading...</option></select>
-          </div>
-          <div class="field">
-            <label for="denoiser-quant">Denoiser</label>
+          </label>
+          <label class="field">
+            <span>denoiser quant</span>
             <select id="denoiser-quant" class="input"><option value="">Loading...</option></select>
-          </div>
-        </section>
+          </label>
+        </div>
+      </section>
 
-        <section class="section">
-          <h3 class="section-title">Image Settings</h3>
-
+      <section class="panel paper">
+        <div class="panel-head">
+          <h2><b>02</b> IMAGE</h2>
+          <span class="jp">画像</span>
+        </div>
+        <div class="gen-stack">
           <div class="preset-rows">
             <div class="preset-row">
               <button class="btn-preset" data-w="768" data-h="512">768×512</button>
@@ -71,17 +83,16 @@
               <button class="btn-preset" data-w="768" data-h="1152">768×1152</button>
             </div>
           </div>
-
-          <div class="field">
-            <label for="width">Width</label>
+          <label class="field">
+            <span>width</span>
             <input id="width" type="number" class="input" min="64" max="4096" step="64" value="1024" />
-          </div>
-          <div class="field">
-            <label for="height">Height</label>
+          </label>
+          <label class="field">
+            <span>height</span>
             <input id="height" type="number" class="input" min="64" max="4096" step="64" value="1024" />
-          </div>
-          <div class="field">
-            <label for="ratio">Aspect Ratio</label>
+          </label>
+          <label class="field full">
+            <span>ratio</span>
             <select id="ratio" class="input">
               <option value="1">1:1</option>
               <option value="0.75">3:4</option>
@@ -91,136 +102,155 @@
               <option value="2.3333">21:9</option>
               <option value="">Custom</option>
             </select>
-          </div>
-          <div class="field">
-            <label for="steps">Steps</label>
+          </label>
+          <label class="field">
+            <span>steps</span>
             <input id="steps" type="number" class="input" min="1" max="200" value="4" />
-          </div>
-          <div class="field-row">
-          <div class="field">
-            <label for="guidance">Guidance</label>
+          </label>
+          <label class="field">
+            <span>guidance</span>
             <input id="guidance" type="number" class="input" step="0.1" min="1" max="30" value="1.0" />
-          </div>
-          <div class="field">
-            <label for="seed">Seed</label>
+          </label>
+          <label class="field">
+            <span>seed</span>
             <input id="seed" type="number" class="input" value="19930625" />
-          </div>
-          <div class="field" id="negative-prompt-field" style="display:none">
-            <label for="negative-prompt">Negative Prompt</label>
-            <textarea id="negative-prompt" class="input" rows="2" placeholder="Things to exclude... (optional)"></textarea>
-          </div>
-          </div>
-        </section>
+          </label>
+          <label class="field full" id="negative-prompt-field" style="display:none">
+            <span>negative prompt</span>
+            <textarea id="negative-prompt" class="input gen-textarea" rows="2" placeholder="Things to exclude... (optional)"></textarea>
+          </label>
+        </div>
+      </section>
 
-        <section class="section lora-section" id="lora-section">
-          <h3 class="section-title">LoRAs</h3>
-          <div class="field">
-            <label for="lora-project">Project</label>
+      <section class="panel paper" id="lora-section">
+        <div class="panel-head">
+          <h2><b>03</b> LORA</h2>
+          <span class="jp">適用</span>
+        </div>
+        <div class="gen-stack">
+          <label class="field full">
+            <span>project</span>
             <select id="lora-project" class="input"><option value="">(none)</option></select>
-          </div>
-          <div class="field">
-            <label for="lora-checkpoint">Checkpoint</label>
+          </label>
+          <label class="field full">
+            <span>checkpoint</span>
             <select id="lora-checkpoint" class="input" disabled><option value="">Select project first</option></select>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="lora-weight">Weight</label>
-              <input id="lora-weight" type="number" class="input" min="0.0" max="2.0" step="0.05" value="1.0" />
-            </div>
-            <div class="field" style="display:flex;align-items:flex-end">
-              <button id="add-lora" class="btn btn-secondary">+ Add</button>
-            </div>
+          </label>
+          <label class="field">
+            <span>weight</span>
+            <input id="lora-weight" type="number" class="input" min="0.0" max="2.0" step="0.05" value="1.0" />
+          </label>
+          <div class="field gen-add">
+            <button id="add-lora" class="gen-btn">+ Add</button>
           </div>
           <div id="lora-list" class="lora-list"></div>
-        </section>
+        </div>
+      </section>
 
-        <section class="section ref-section" id="ref-section">
-          <h3 class="section-title">Reference Images</h3>
-          <div class="field">
-            <label for="ref-size">Max Size</label>
+      <section class="panel paper" id="ref-section">
+        <div class="panel-head">
+          <h2><b>04</b> REFERENCE</h2>
+          <span class="jp">参照</span>
+        </div>
+        <div class="gen-stack">
+          <label class="field">
+            <span>max size</span>
             <input id="ref-size" type="number" class="input" min="64" max="2048" value="512" />
+          </label>
+          <div class="field gen-add">
+            <button id="add-ref" class="gen-btn">+ Add Reference Image</button>
           </div>
-          <button id="add-ref" class="btn btn-secondary">+ Add Reference Image</button>
           <div id="ref-list" class="ref-list"></div>
           <input id="ref-picker" type="file" accept="image/*" multiple style="display:none" />
-        </section>
-
-        <section class="section">
-          <h3 class="section-title">Memory</h3>
-          <div class="field">
-            <label>Offloading</label>
-            <div class="radio-group">
-              <label class="radio-label">
-                <input type="radio" name="offloading" id="off-on" value="on" />
-                On (swap blocks, pin memory)
-              </label>
-              <label class="radio-label">
-                <input type="radio" name="offloading" id="off-off" value="off" checked />
-                Off (full GPU)
-              </label>
-            </div>
-          </div>
-        </section>
-      </div>
-    </aside>
-
-    <!-- Center Pane -->
-    <section class="pane pane-center">
-      <div class="pane-scroll">
-        <h2 class="pane-title pane-title-main">generate</h2>
-
-        <div class="mode-toggle">
-          <button id="mode-text" class="btn-mode active" data-mode="text">Text</button>
-          <button id="mode-json" class="btn-mode" data-mode="json">JSON</button>
         </div>
+      </section>
 
-        <!-- Text mode -->
+      <section class="panel paper">
+        <div class="panel-head">
+          <h2><b>05</b> MEMORY</h2>
+          <span class="jp">メモリ</span>
+        </div>
+        <div class="gen-stack">
+          <div class="field full">
+            <span>offloading</span>
+            <label class="gen-radio">
+              <input type="radio" name="offloading" id="off-on" value="on" />
+              On (swap blocks, pin memory)
+            </label>
+            <label class="gen-radio">
+              <input type="radio" name="offloading" id="off-off" value="off" checked />
+              Off (full GPU)
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack span-8">
+      <section class="panel paper">
+        <div class="panel-head">
+          <h2><b>06</b> PROMPT</h2>
+          <span class="jp">入力</span>
+        </div>
+        <div class="gen-mode">
+          <button id="mode-text" class="gen-btn active" data-mode="text">Text</button>
+          <button id="mode-json" class="gen-btn" data-mode="json">JSON</button>
+        </div>
         <div id="form-text" class="form-mode">
-          <div class="field">
-            <textarea id="text-prompt" class="input textarea-lg" placeholder="Describe the image you want to generate..."></textarea>
-          </div>
+          <textarea id="text-prompt" class="input gen-prompt" placeholder="Describe the image you want to generate..."></textarea>
         </div>
-
-        <!-- JSON mode -->
         <div id="form-json" class="form-mode" style="display:none">
-          <div id="json-fields"></div>
+          <div id="json-fields" class="gen-json"></div>
         </div>
+        <label class="field full">
+          <span>current prompt</span>
+          <textarea id="prompt-display" class="input gen-textarea" rows="2" readonly placeholder="Prompt will appear here..."></textarea>
+        </label>
+      </section>
 
-        <div class="field">
-          <label for="prompt-mode-prompt">Current Prompt</label>
-          <textarea id="prompt-display" class="input" rows="2" readonly placeholder="Prompt will appear here..."></textarea>
+      <section class="panel ink">
+        <div class="panel-head">
+          <h2><b>07</b> RUN</h2>
+          <span class="jp">生成</span>
         </div>
-
+        <button id="run-btn" class="stamp">Run</button>
         <div class="progress-area" id="progress-area" style="display:none">
           <div class="progress-bar-track">
             <div class="progress-bar-fill" id="progress-fill"></div>
           </div>
           <p class="progress-text" id="progress-text">Queued...</p>
         </div>
+        <div id="error-area" class="error-area" style="display:none"></div>
+      </section>
 
-        <button id="run-btn" class="btn btn-primary btn-run">Run</button>
-
+      <section class="panel ink">
+        <div class="panel-head">
+          <h2><b>08</b> RESULT</h2>
+          <span class="jp">成果物</span>
+        </div>
         <div id="result-area" class="result-area" style="display:none">
-          <h3 class="section-title">Result</h3>
           <div id="result-gallery" class="result-gallery"></div>
         </div>
+      </section>
+    </div>
 
-        <div id="error-area" class="error-area" style="display:none"></div>
+    <section class="panel paper span-12">
+      <div class="panel-head">
+        <h2><b>09</b> HISTORY</h2>
+        <span class="jp">履歴</span>
+      </div>
+      <div id="history-list" class="history-list">
+        <p class="muted">No history yet.</p>
       </div>
     </section>
 
-    <!-- Right Pane -->
-    <aside class="pane pane-right">
-      <div class="pane-scroll">
-        <h2 class="pane-title">History</h2>
-        <div id="history-list" class="history-list">
-          <p class="muted">No history yet.</p>
-        </div>
-      </div>
-    </aside>
-
-  </div>
-
+    <footer class="band foot span-12">
+      <span>OMLKit // 生成</span>
+      <span class="foot-line" aria-hidden="true"></span>
+      <span>PORT 5053</span>
+      <span class="barcode small" aria-hidden="true"></span>
+    </footer>
+  </main>
 
   <script src="/static/scripts/generate.js"></script>
 </body>

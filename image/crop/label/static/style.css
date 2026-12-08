@@ -1,267 +1,22 @@
-:root {
-  --bg: #002b36;
-  --surface: #073642;
-  --surface-alt: #00232c;
-  --border: #0f3b46;
-  --text: #fdf6e3;
-  --muted: #93a1a1;
-  --accent: #2aa198;
-  --accent-soft: rgba(42, 161, 152, 0.14);
-  --danger: #dc322f;
-  --danger-soft: rgba(220, 50, 47, 0.14);
-}
+/* Crop labeller layout. The shared sheet lives at /sheet/sheet.css. */
 
-* {
-  box-sizing: border-box;
-}
+/* canvas geometry — do not restyle */
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-}
-
-.crop-app {
-  max-width: 1680px;
-  margin: 0 auto;
-  padding: 1.5rem 1.25rem 2rem;
-}
-
-.page-header {
-  text-align: left;
-  margin-bottom: 1rem;
-}
-
-.page-header .subtitle {
-  margin: 0;
-  color: var(--muted);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.page-header .title {
-  margin: 0.2rem 0 0;
-  font-size: clamp(1.8rem, 2.4vw, 2.4rem);
-  line-height: 1.1;
-}
-
-.layout {
+.crop-controls {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 360px;
-  gap: 1rem;
-  align-items: start;
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 0.95rem;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-}
-
-.panel-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.panel-header h2 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.panel-summary {
-  color: var(--muted);
-  font-size: 0.9rem;
-  text-align: right;
-}
-
-.stat-line {
-  margin: 0.45rem 0;
-  color: var(--text);
-}
-
-.stat-line strong {
-  color: var(--text);
-}
-
-.section-label {
-  margin-top: 0.8rem;
-}
-
-#stats {
-  position: sticky;
-  top: 12px;
-}
-
-#stats hr {
-  border: 0;
-  border-top: 1px solid var(--border);
-  margin: 0.75rem 0;
-}
-
-#classStats {
-  list-style: none;
-  margin: 0.35rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.4rem;
-}
-
-#classStats li {
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  border-radius: 10px;
-  padding: 0.45rem 0.6rem;
-  color: var(--muted);
-}
-
-#right-panel {
-  position: sticky;
-  top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.controls .row {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
-}
-
-.controls .row:last-child {
-  margin-bottom: 0;
-}
-
-button,
-select,
-input[type="number"],
-input[type="text"] {
-  font: inherit;
-}
-
-button {
-  padding: 0.62rem 0.85rem;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--text);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: transform 0.05s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
-}
-
-button:hover {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
-  border-color: rgba(42, 161, 152, 0.45);
-}
-
-button:active {
-  transform: translateY(1px);
-}
-
-button:focus-visible,
-select:focus-visible,
-input[type="number"]:focus-visible,
-input[type="text"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-#saveBtn {
-  background: rgba(42, 161, 152, 0.18);
-  border-color: rgba(42, 161, 152, 0.35);
-  color: #c9fff8;
-  font-weight: 600;
-}
-
-#saveBtn:hover {
-  background: rgba(42, 161, 152, 0.26);
-  border-color: rgba(42, 161, 152, 0.55);
-}
-
-#deleteSelBtn {
-  background: var(--danger-soft);
-  border-color: rgba(220, 50, 47, 0.35);
-  color: #ffd8d7;
-}
-
-#deleteSelBtn:hover {
-  background: rgba(220, 50, 47, 0.22);
-  border-color: rgba(220, 50, 47, 0.5);
-}
-
-#prevBtn,
-#nextBtn,
-#randomBtn,
-#prevLabelledBtn,
-#nextLabelledBtn {
-  background: rgba(42, 161, 152, 0.08);
-  border-color: rgba(42, 161, 152, 0.28);
-}
-
-select,
-input[type="number"],
-input[type="text"] {
-  padding: 0.58rem 0.7rem;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--text);
-}
-
-.search-row input {
-  flex: 1 1 160px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-column: span 12;
+  gap: 1px;
   min-width: 0;
-}
-
-#imageSearchStatus {
-  flex: 1 1 100%;
-  min-height: 1.15rem;
-  color: #ffd8d7;
-  font-size: 0.85rem;
-}
-
-.field-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.nav-gap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.55rem;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.nav-gap input {
-  width: 70px;
-}
-
-#image-panel {
-  min-height: 60vh;
+  background: var(--bone);
 }
 
 #image-container {
   position: relative;
   width: 100%;
   height: 82vh;
-  background: #001b22;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: var(--ink);
+  border: 1px solid currentColor;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -277,50 +32,28 @@ input[type="text"] {
 #selection-layer {
   position: absolute;
   inset: 0;
+  z-index: 22;
   pointer-events: none;
 }
 
-.crop-box {
-  position: absolute;
-  border: 2px solid var(--accent);
-  box-sizing: border-box;
-  pointer-events: auto;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
-}
+.crop-box { position: absolute; border: 2px solid var(--orange); box-sizing: border-box; pointer-events: auto; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2); }
 
-.crop-box .grid {
-  position: absolute;
-  inset: 0;
-}
+.crop-box .grid { position: absolute; inset: 0; }
 
 .crop-box .grid .v,
-.crop-box .grid .h {
-  position: absolute;
-  background: rgba(42, 161, 152, 0.5);
-}
+.crop-box .grid .h { position: absolute; background: rgba(238, 91, 0, 0.5); }
 
-.crop-box .grid .v {
-  width: 2px;
-  height: 100%;
-  top: 0;
-}
+.crop-box .grid .v { width: 2px; height: 100%; top: 0; }
+.crop-box .grid .h { height: 2px; width: 100%; left: 0; }
 
-.crop-box .grid .h {
-  height: 2px;
-  width: 100%;
-  left: 0;
-}
-
-.crop-box.selected {
-  outline: 2px solid rgba(42, 161, 152, 0.35);
-}
+.crop-box.selected { outline: 2px solid rgba(238, 91, 0, 0.35); }
 
 .handle {
   position: absolute;
   width: 12px;
   height: 12px;
-  border: 2px solid #fdf6e3;
-  background: rgba(0, 43, 54, 0.75);
+  border: 2px solid var(--bone);
+  background: rgba(11, 11, 9, 0.75);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -334,110 +67,85 @@ input[type="text"] {
 .handle.w { left: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
 .handle.e { right: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
 
-ul.boxes {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  max-height: 42vh;
-  overflow: auto;
-  display: grid;
-  gap: 0.45rem;
+/* panels */
+
+.crop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 11px; }
+
+.crop-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 2px;
+  border-bottom: 1px dotted currentColor;
+  opacity: 0.75;
 }
 
-ul.boxes li {
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  border-radius: 10px;
-  cursor: pointer;
+.crop-boxes { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; display: grid; gap: 4px; }
+
+.crop-boxes li {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.75rem;
-  color: var(--muted);
+  gap: 10px;
+  padding: 4px 6px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  cursor: pointer;
 }
 
-ul.boxes li:hover {
-  border-color: rgba(42, 161, 152, 0.35);
+.crop-boxes li:hover { border-color: var(--orange); }
+
+.crop-boxes li.active {
+  background: var(--orange);
+  color: var(--ink);
+  border-color: var(--orange);
 }
 
-ul.boxes li.active {
-  background: var(--accent-soft);
-  border-color: rgba(42, 161, 152, 0.45);
-  color: var(--text);
+/* controls */
+
+.crop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+
+.crop-btn {
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0;
+  cursor: pointer;
 }
 
-@media (max-width: 1280px) {
-  .layout {
-    grid-template-columns: 280px minmax(0, 1fr);
-  }
+.crop-btn:hover { background: var(--orange); color: var(--ink); border-color: var(--orange); }
 
-  #right-panel {
-    grid-column: 1 / -1;
-    position: static;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
+.crop-danger { border-color: var(--orange); color: var(--orange); }
+
+.crop-gap { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid currentColor; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+
+.crop-gap input { width: 64px; }
+
+.crop-search { flex-wrap: wrap; }
+.crop-search input { flex: 1 1 140px; min-width: 0; }
+.crop-status { flex: 1 1 100%; min-height: 1em; font-size: 10px; color: var(--orange); }
+
+.crop-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; }
+
+.crop-field select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0;
+  padding: 3px 4px;
 }
 
-@media (max-width: 980px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
+.crop-field select option { color: var(--ink); background: var(--bone); }
 
-  #stats,
-  #right-panel {
-    position: static;
-  }
-
-  #right-panel {
-    display: flex;
-  }
-
-  #image-container {
-    height: 62vh;
-  }
-}
-
-@media (max-width: 640px) {
-  .crop-app {
-    padding: 1rem 0.8rem 1.5rem;
-  }
-
-  .card {
-    padding: 0.85rem;
-  }
-
-  .panel-header {
-    flex-direction: column;
-    align-items: flex-start;
-    margin-bottom: 0.65rem;
-  }
-
-  .panel-summary {
-    text-align: left;
-  }
-
-  .controls .row > * {
-    flex: 1 1 180px;
-  }
-
-  .field-label {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .field-label select {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .nav-gap {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .nav-gap input {
-    width: 84px;
-  }
+@media (max-width: 760px) {
+  #image-container { height: 62vh; }
 }

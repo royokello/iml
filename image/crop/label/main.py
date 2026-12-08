@@ -9,7 +9,11 @@ from utils.stages import find_latest_stage
 from image.crop.ratios import RATIO_ORDER, normalize_ratio
 from PIL import Image
 
+from utils.web.sheet import mount
+
 app = Flask(__name__)
+
+mount(app)
 
 # Globals
 image_dir = ""

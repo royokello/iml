@@ -37,6 +37,10 @@ ACTIVE_STATES = (State.QUEUED, State.WAITING, State.RUNNING)
 def create_app(manager) -> Flask:
     app = Flask(__name__, template_folder="templates", static_folder="static")
 
+    from utils.web.sheet import mount
+
+    mount(app)
+
     @app.get("/")
     def index():
         return render_template("index.html")

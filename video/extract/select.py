@@ -7,6 +7,7 @@ from typing import Any
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
 from .core import build_preview_set, initial_global_count, parse_time_ranges, save_native_frames
+from utils.web.sheet import mount
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -16,6 +17,8 @@ app = Flask(
     static_folder=str(BASE_DIR / "static"),
     template_folder=str(BASE_DIR / "templates"),
 )
+
+mount(app)
 
 ROOT_DIR: Path | None = None
 

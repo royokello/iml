@@ -5,85 +5,110 @@
   <meta charset="utf-8" />
   <title>Extract Select</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/sheet/sheet.css" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 
 <body>
-  <main class="page">
-    <section class="hero">
-      <p class="eyebrow">video.extract.select</p>
-      <h1>Preview marks. Pick frames. Save the best native-res neighbors.</h1>
-      <p class="lede">
-        Load one video, generate interval-based previews at a chosen short-side resolution,
-        then save the best nearby frames around the previews you select.
-      </p>
-    </section>
+  <main class="sheet">
+    <header class="band span-12">
+      <div class="band-mark">
+        <span class="logo">OMLKIT</span>
+        <span class="band-slash">//</span>
+        <span class="band-title">抽出</span>
+        <span class="band-sub">extract</span>
+      </div>
+      <div class="band-meta"><span class="band-root">PORT 5052</span></div>
+      <div class="band-stripes" aria-hidden="true"></div>
+    </header>
 
-    <section class="panel">
-      <form id="load-form" class="controls">
-        <label>
-          <span>Video path</span>
-          <input id="video-path" name="video_path" type="text" placeholder="/abs/path/to/video.mp4" required />
-        </label>
-
-        <label>
-          <span>Output folder</span>
-          <input id="output-dir" name="output_dir" type="text" placeholder="/abs/path/to/output" required />
-        </label>
-
-        <label class="full">
-          <span>Time ranges</span>
-          <input
-            id="time-ranges"
-            name="time_ranges"
-            type="text"
-            placeholder="Optional. Example: 1:00 - 1:10, 00:15:30 - 00:18:00"
-          />
-        </label>
-
-        <label>
-          <span>Preview resolution</span>
-          <input id="preview-resolution" name="preview_resolution" type="number" min="1" value="384" required />
-        </label>
-
-        <label>
-          <span>Interval seconds</span>
-          <input id="interval-seconds" name="interval_seconds" type="number" min="0.001" step="0.001" value="1.0" required />
-        </label>
-
-        <label>
-          <span>Best-frame buffer</span>
-          <input id="buffer" name="buffer" type="number" min="0" value="3" required />
-        </label>
-
-        <label>
-          <span>Filename width</span>
-          <input id="filename-width" name="filename_width" type="number" min="1" value="6" required />
-        </label>
-
-        <div class="actions">
-          <button type="submit" class="primary">Load previews</button>
-          <button type="button" id="save-button">Save selected</button>
-          <button type="button" id="select-all-button">Select all</button>
-          <button type="button" id="clear-selection-button">Clear</button>
+    <form id="load-form" class="extract-form">
+      <section class="panel paper span-6">
+        <div class="panel-head">
+          <h2><b>01</b> SOURCE</h2>
+          <span class="jp">入力</span>
         </div>
-      </form>
-    </section>
+        <div class="extract-fields">
+          <label class="field full">
+            <span>video path</span>
+            <input id="video-path" name="video_path" type="text" placeholder="/abs/path/to/video.mp4" required />
+          </label>
+          <label class="field full">
+            <span>output folder</span>
+            <input id="output-dir" name="output_dir" type="text" placeholder="/abs/path/to/output" required />
+          </label>
+          <label class="field full">
+            <span>time ranges</span>
+            <input id="time-ranges" name="time_ranges" type="text" placeholder="Optional. Example: 1:00 - 1:10, 00:15:30 - 00:18:00" />
+          </label>
+        </div>
+      </section>
 
-    <section class="panel status-panel">
+      <section class="panel paper span-6">
+        <div class="panel-head">
+          <h2><b>02</b> PREVIEW</h2>
+          <span class="jp">設定</span>
+        </div>
+        <div class="extract-fields">
+          <label class="field">
+            <span>preview res</span>
+            <input id="preview-resolution" name="preview_resolution" type="number" min="1" value="384" required />
+          </label>
+          <label class="field">
+            <span>interval s</span>
+            <input id="interval-seconds" name="interval_seconds" type="number" min="0.001" step="0.001" value="1.0" required />
+          </label>
+          <label class="field">
+            <span>buffer</span>
+            <input id="buffer" name="buffer" type="number" min="0" value="3" required />
+          </label>
+          <label class="field">
+            <span>filename width</span>
+            <input id="filename-width" name="filename_width" type="number" min="1" value="6" required />
+          </label>
+          <button type="submit" class="stamp">Load previews</button>
+        </div>
+      </section>
+    </form>
+
+    <section class="panel ink span-4">
+      <div class="panel-head">
+        <h2><b>03</b> STATUS</h2>
+        <span class="jp">状態</span>
+      </div>
       <div id="status" class="status">Enter a video path and load previews.</div>
       <div id="meta" class="meta"></div>
-      <div class="meta">Preview images are written to <code>&lt;output&gt;/preview</code>.</div>
+      <p class="note">preview images are written to &lt;output&gt;/preview.</p>
       <div id="save-results" class="save-results"></div>
     </section>
 
-    <section class="gallery-shell">
-      <div class="gallery-header">
-        <h2>Preview gallery</h2>
-        <p id="selection-summary">0 selected</p>
+    <section class="panel ink span-8">
+      <div class="panel-head">
+        <h2><b>04</b> SELECTION</h2>
+        <span id="selection-summary" class="panel-tail">0 selected</span>
+        <span class="jp">選択</span>
+      </div>
+      <div class="extract-row">
+        <button type="button" id="save-button" class="stamp">Save selected</button>
+        <button type="button" id="select-all-button" class="extract-btn">Select all</button>
+        <button type="button" id="clear-selection-button" class="extract-btn">Clear</button>
+      </div>
+    </section>
+
+    <section class="panel paper span-12">
+      <div class="panel-head">
+        <h2><b>05</b> GALLERY</h2>
+        <span class="jp">一覧</span>
       </div>
       <div id="gallery" class="gallery"></div>
     </section>
+
+    <footer class="band foot span-12">
+      <span>OMLKit // 抽出</span>
+      <span class="foot-line" aria-hidden="true"></span>
+      <span>PORT 5052</span>
+      <span class="barcode small" aria-hidden="true"></span>
+    </footer>
   </main>
 
   <script src="/static/script.js"></script>

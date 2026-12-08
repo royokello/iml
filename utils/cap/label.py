@@ -22,7 +22,11 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from utils.web.sheet import mount
+
 app = Flask(__name__, static_folder="static", static_url_path="/static")
+
+mount(app)
 state = {"idx": 0}
 app.config["LOOPS_ROOT"] = None
 loops: list[Path] = []

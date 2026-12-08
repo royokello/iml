@@ -4,139 +4,159 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OMLKit Cull</title>
+    <link rel="stylesheet" href="/sheet/sheet.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <main class="cull-app">
-        <header class="header">
-            {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                <div class="flash-messages">
-                    {% for category, message in messages %}
-                    <div class="flash-{{ category }}">{{ message }}</div>
-                    {% endfor %}
-                </div>
-                {% endif %}
-            {% endwith %}
-            <h2 class="subtitle">OMLKit</h2>
-            <h1 class="title">Cull Labeller</h1>
+    <main class="sheet cull-app">
+        <header class="band span-12">
+            <div class="band-mark">
+                <span class="logo">OMLKIT</span>
+                <span class="band-slash">//</span>
+                <span class="band-title">分類</span>
+                <span class="band-sub">cull</span>
+            </div>
+            <div class="band-meta"><span class="band-root">PORT 5050</span></div>
+            <div class="band-stripes" aria-hidden="true"></div>
         </header>
 
-        <div class="main-content">
-            <section class="image-section panel">
-                <div class="section-heading">
-                    <h2>Image {{ index + 1 }} of {{ total }}</h2>
-                    <p class="file-name">{{ images[index] if images and index < images|length else 'N/A' }}</p>
-                </div>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="cull-flashes span-12">
+            {% for category, message in messages %}
+            <div class="flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
 
-                <div class="image-container">
-                    {% if image_url %}
-                    <img src="{{ image_url }}" alt="Image {{ images[index] if images and index < images|length else 'N/A' }}">
-                    {% else %}
-                    <div class="image-placeholder">No image loaded</div>
-                    {% endif %}
+        <section class="panel paper span-8">
+            <div class="panel-head">
+                <h2><b>01</b> IMAGE</h2>
+                <span class="panel-tail">Image {{ index + 1 }} of {{ total }}</span>
+                <span class="jp">画像</span>
+            </div>
+            <p class="cull-file">{{ images[index] if images and index < images|length else 'N/A' }}</p>
+            <div class="cull-image">
+                {% if image_url %}
+                <img src="{{ image_url }}" alt="Image {{ images[index] if images and index < images|length else 'N/A' }}">
+                {% else %}
+                <div class="cull-placeholder">No image loaded</div>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="panel paper span-4">
+            <div class="panel-head">
+                <h2><b>02</b> STATS</h2>
+                <span class="jp">統計</span>
+            </div>
+            {% set total_images = stats.get("total_images", 0) or 1 %}
+            {% for key, caption in [
+                ("keep_total", "keep"),
+                ("cull_total", "cull"),
+                ("labeled_total", "labelled"),
+                ("unlabeled_total", "unlabeled"),
+                ("total_images", "total images"),
+            ] %}
+            {% set value = stats.get(key, 0) %}
+            <div class="meter cull-meter">
+                <span class="meter-label">{{ caption }}</span>
+                <div class="cells" aria-hidden="true">
+                    {% for i in range(20) %}<i class="{{ 'on' if i < (value * 20 // total_images) else '' }}"></i>{% endfor %}
+                </div>
+                <span class="meter-value">{{ value }}</span>
+            </div>
+            {% endfor %}
+            <p class="note">current label: <b>{{ current_display_label if current_display_label else "none" }}</b></p>
+        </section>
+
+        <form method="post" id="cullForm" class="cull-form">
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>03</b> LABELS</h2>
+                    <span class="jp">分類</span>
+                </div>
+                <div class="cull-actions">
+                    {% for label_opt in keep_labels_opts %}
+                    <button name="action" value="keep_{{ label_opt }}" class="ticket keep-label-button{% if current_display_label == 'keep_' ~ label_opt %} is-active{% endif %}">Keep: {{ label_opt.replace('_', ' ').title() }} ({{ stats.get("keep_" + label_opt, 0) }})</button>
+                    {% endfor %}
+
+                    {% for label_opt in cull_labels_opts %}
+                    <button name="action" value="cull_{{ label_opt }}" class="ticket cull-label-button{% if current_display_label == 'cull_' ~ label_opt %} is-active{% endif %}">Cull: {{ label_opt.replace('_', ' ').title() }} ({{ stats.get("cull_" + label_opt, 0) }})</button>
+                    {% endfor %}
+
+                    <button name="action" value="remove" class="ticket cull-remove">Remove Label</button>
                 </div>
             </section>
 
-            <aside class="controls-section">
-                <section class="panel">
-                    <h2 class="panel-title">Stats</h2>
-                    <div class="stats">
-                        <div class="stat-item">
-                            <div class="stat-count">{{ stats.get("keep_total", 0) }}</div>
-                            <div class="stat-label">Keep (Total)</div>
-                        </div>
-                        <div class="stat-item">
-                            <div class="stat-count">{{ stats.get("cull_total", 0) }}</div>
-                            <div class="stat-label">Cull (Total)</div>
-                        </div>
-                        <div class="stat-item">
-                            <div class="stat-count">{{ stats.get("labeled_total", 0) }}</div>
-                            <div class="stat-label">Labeled (Any)</div>
-                        </div>
-                        <div class="stat-item">
-                            <div class="stat-count">{{ stats.get("unlabeled_total", 0) }}</div>
-                            <div class="stat-label">Unlabeled</div>
-                        </div>
-                        <div class="stat-item">
-                            <div class="stat-count">{{ stats.get("total_images", 0) }}</div>
-                            <div class="stat-label">Total Images</div>
-                        </div>
-                    </div>
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>04</b> NAV</h2>
+                    <span class="jp">移動</span>
+                </div>
+                <div class="cull-row">
+                    <button name="action" value="prev" class="cull-btn">&larr; Previous</button>
+                    <label class="cull-gap">
+                        <span>Gap</span>
+                        <input type="number" name="nav_gap" min="0" step="1" value="{{ nav_gap if nav_gap is defined else 0 }}">
+                    </label>
+                    <button name="action" value="next" class="cull-btn">Next &rarr;</button>
+                    <button name="action" value="random" class="cull-btn">Random</button>
+                </div>
+                <div class="cull-row cull-row--split">
+                    <button name="action" value="prev_labelled" class="cull-btn">Prev Labelled</button>
+                    <button name="action" value="next_labelled" class="cull-btn">Next Labelled</button>
+                </div>
+                <p class="note">keys: r random, arrows prev and next</p>
+            </section>
 
-                </section>
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>05</b> FILTER</h2>
+                    <span class="jp">絞込</span>
+                </div>
+                <input type="hidden" name="labelled_nav_present" value="1">
+                <div class="cull-row">
+                    <span class="cull-label">labelled</span>
+                    <label class="cull-toggle">
+                        <input type="radio" name="labelled_nav_mode" value="all" {% if labelled_nav_mode == "all" %}checked{% endif %}>
+                        <span>All</span>
+                    </label>
+                    <label class="cull-toggle">
+                        <input type="radio" name="labelled_nav_mode" value="keep" {% if labelled_nav_mode == "keep" %}checked{% endif %}>
+                        <span>Keep</span>
+                    </label>
+                    <label class="cull-toggle">
+                        <input type="radio" name="labelled_nav_mode" value="cull" {% if labelled_nav_mode == "cull" %}checked{% endif %}>
+                        <span>Cull</span>
+                    </label>
+                </div>
 
-                <section class="panel">
-                    <h2 class="panel-title">Controls</h2>
-                    <p class="current-label">Current label: <strong>{{ current_display_label if current_display_label else "None" }}</strong></p>
+                <input type="hidden" name="toggle_present" value="1">
+                <label class="cull-toggle">
+                    <input type="checkbox" name="random_on_label" id="randomOnLabel" {% if random_on_label %}checked{% endif %}>
+                    <span>Randomize on label</span>
+                </label>
 
-                    <form method="post" id="cullForm">
-                        <div class="buttons action-buttons">
-                            {% for label_opt in keep_labels_opts %}
-                            <button name="action" value="keep_{{ label_opt }}" class="keep-label-button">Keep: {{ label_opt.replace('_', ' ').title() }} ({{ stats.get("keep_" + label_opt, 0) }})</button>
-                            {% endfor %}
+                <div class="cull-row cull-manual">
+                    <input type="number" name="goto_index" min="1" max="{{ total if total > 0 else 1 }}" placeholder="Enter image #">
+                    <button name="action" value="goto" class="cull-btn">Go</button>
+                </div>
 
-                            {% for label_opt in cull_labels_opts %}
-                            <button name="action" value="cull_{{ label_opt }}" class="cull-label-button">Cull: {{ label_opt.replace('_', ' ').title() }} ({{ stats.get("cull_" + label_opt, 0) }})</button>
-                            {% endfor %}
+                <div class="cull-row cull-manual">
+                    <input type="text" name="search_query" placeholder="Enter image name/part">
+                    <button name="action" value="search_by_name" class="cull-btn">Search</button>
+                </div>
+            </section>
+        </form>
 
-                            <button name="action" value="remove">Remove Label</button>
-                        </div>
-
-                        <div class="buttons nav-buttons">
-                            <button name="action" value="prev">&larr; Previous</button>
-                            <label class="nav-gap">
-                                <span>Gap</span>
-                                <input type="number" name="nav_gap" min="0" step="1" value="{{ nav_gap if nav_gap is defined else 0 }}">
-                            </label>
-                            <button name="action" value="next">Next &rarr;</button>
-                            <button name="action" value="random">Random</button>
-                        </div>
-
-                        <div class="buttons nav-buttons labelled-nav">
-                            <button name="action" value="prev_labelled">Prev Labelled</button>
-                            <button name="action" value="next_labelled">Next Labelled</button>
-                        </div>
-
-                        <div class="toggle-row labelled-filter">
-                            <input type="hidden" name="labelled_nav_present" value="1">
-                            <span class="toggle-label">Labelled filter</span>
-                            <label class="toggle option">
-                                <input type="radio" name="labelled_nav_mode" value="all" {% if labelled_nav_mode == "all" %}checked{% endif %}>
-                                <span>All</span>
-                            </label>
-                            <label class="toggle option">
-                                <input type="radio" name="labelled_nav_mode" value="keep" {% if labelled_nav_mode == "keep" %}checked{% endif %}>
-                                <span>Keep</span>
-                            </label>
-                            <label class="toggle option">
-                                <input type="radio" name="labelled_nav_mode" value="cull" {% if labelled_nav_mode == "cull" %}checked{% endif %}>
-                                <span>Cull</span>
-                            </label>
-                        </div>
-
-                        <div class="toggle-row">
-                            <input type="hidden" name="toggle_present" value="1">
-                            <label class="toggle">
-                                <input type="checkbox" name="random_on_label" id="randomOnLabel" {% if random_on_label %}checked{% endif %}>
-                                <span>Randomize on label</span>
-                            </label>
-                        </div>
-
-                        <div class="manual-nav">
-                            <input type="number" name="goto_index" min="1" max="{{ total if total > 0 else 1 }}" placeholder="Enter image #">
-                            <button name="action" value="goto">Go</button>
-                        </div>
-
-                        <div class="manual-nav">
-                            <input type="text" name="search_query" placeholder="Enter image name/part">
-                            <button name="action" value="search_by_name">Search</button>
-                        </div>
-
-                    </form>
-                </section>
-            </aside>
-        </div>
+        <footer class="band foot span-12">
+            <span>OMLKit // 分類</span>
+            <span class="foot-line" aria-hidden="true"></span>
+            <span>PORT 5050</span>
+            <span class="barcode small" aria-hidden="true"></span>
+        </footer>
     </main>
 
     <script src="{{ url_for('static', filename='script.js') }}"></script>

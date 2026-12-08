@@ -4,76 +4,122 @@
 <head>
     <meta charset="utf-8" />
     <title>Gallery</title>
+    <link rel="stylesheet" href="/sheet/sheet.css" />
     <link rel="stylesheet" href="/static/viewer.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 </head>
 
 <body>
     <div class="viewer-container">
-        <div class="controls">
-            <h1>Media Gallery</h1>
-            <p class="lead">Browse photos and videos from a directory with keyboard navigation.</p>
-            <div class="input-group">
-                <input type="text" id="pathInput" placeholder="Enter directory path (e.g., C:\Photos)" />
-                <button id="scanBtn">Scan</button>
-                <button id="editBtn">Edit</button>
-            </div>
-            <div id="cropToolbar" class="crop-toolbar" style="display: none;">
-                <span class="crop-label">Ratio:</span>
-                <div class="ratio-group" id="ratioGroup">
-                    <button class="ratio-btn active" data-ratio="1:1">1:1</button>
-                    <button class="ratio-btn" data-ratio="1:2">1:2</button>
-                    <button class="ratio-btn" data-ratio="2:1">2:1</button>
-                    <button class="ratio-btn" data-ratio="2:3">2:3</button>
-                    <button class="ratio-btn" data-ratio="3:2">3:2</button>
+        <main class="sheet">
+            <header class="band span-12">
+                <div class="band-mark">
+                    <span class="logo">OMLKIT</span>
+                    <span class="band-slash">//</span>
+                    <span class="band-title">閲覧</span>
+                    <span class="band-sub">gallery</span>
                 </div>
-                <button id="saveCropBtn">Save PNG</button>
-                <button id="cancelCropBtn">Cancel</button>
-            </div>
-            <div id="errorMsg" class="error-message" style="display: none;"></div>
-            <div class="help-text">
-                Navigation: ← → (prev/next image) | Page Up/Down (prev/next folder) | Z (toggle zoom) | F (toggle
-                fullscreen) | ↑ ↓ (pan when zoomed) | Mouse wheel (prev/next) | Middle-click (toggle zoom)
-            </div>
-        </div>
+                <div class="band-meta"><span class="band-root">PORT 5053</span></div>
+                <div class="band-stripes" aria-hidden="true"></div>
+            </header>
 
-        <div class="image-viewport" id="viewport">
-            <div id="imageContainer"
-                style="overflow: hidden; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;">
-                <img id="imageDisplay" style="display: none;" />
-                <video id="videoDisplay" style="display: none;" controls loop autoplay muted></video>
-            </div>
-            <div id="placeholder" class="loading">Enter a directory path and click Scan to begin</div>
-            <div id="cropOverlay" class="crop-overlay">
-                <div class="crop-shade top"></div>
-                <div class="crop-shade bottom"></div>
-                <div class="crop-shade left"></div>
-                <div class="crop-shade right"></div>
-                <div id="cropBox" class="crop-box">
-                    <div class="crop-grid"><span></span><span></span><span></span><span></span></div>
-                    <div class="crop-handle corner nw" data-corner="nw"></div>
-                    <div class="crop-handle corner ne" data-corner="ne"></div>
-                    <div class="crop-handle corner sw" data-corner="sw"></div>
-                    <div class="crop-handle corner se" data-corner="se"></div>
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>01</b> SOURCE</h2>
+                    <span class="jp">入力</span>
                 </div>
-            </div>
-            <div id="fullscreenHint" class="fullscreen-hint" style="display: none;">Press F or Esc to exit fullscreen</div>
-        </div>
+                <div class="gallery-row">
+                    <input type="text" id="pathInput" placeholder="Enter directory path (e.g., C:\Photos)" />
+                    <button id="scanBtn" class="stamp">Scan</button>
+                    <button id="editBtn" class="gallery-btn">Edit</button>
+                </div>
+                <div id="errorMsg" class="error-message" style="display: none;"></div>
+            </section>
 
-        <div class="info-bar">
-            <div class="info-item">
-                <span class="info-label">Folder:</span>
-                <span id="folderPath">-</span>
-            </div>
-            <div class="info-item">
-                <span class="info-label">Media:</span>
-                <span id="imageCount">-</span>
-            </div>
-            <div class="info-item">
-                <span class="info-label">Total:</span>
-                <span id="globalCount">-</span>
-            </div>
-        </div>
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>02</b> FILE</h2>
+                    <span class="jp">情報</span>
+                </div>
+                <div class="receipt">
+                    <div class="row"><span class="row-name">folder</span><span class="leader"></span><span id="folderPath" class="gallery-path">-</span></div>
+                    <div class="row"><span class="row-name">media</span><span class="leader"></span><span id="imageCount">-</span></div>
+                    <div class="row"><span class="row-name">total</span><span class="leader"></span><span id="globalCount">-</span></div>
+                </div>
+            </section>
+
+            <section class="panel ink span-4">
+                <div class="panel-head">
+                    <h2><b>03</b> CROP</h2>
+                    <span class="jp">切抜</span>
+                </div>
+                <div id="cropToolbar" class="crop-toolbar" style="display: none;">
+                    <span class="crop-label">ratio</span>
+                    <div class="ratio-group" id="ratioGroup">
+                        <button class="ratio-btn active" data-ratio="1:1">1:1</button>
+                        <button class="ratio-btn" data-ratio="1:2">1:2</button>
+                        <button class="ratio-btn" data-ratio="2:1">2:1</button>
+                        <button class="ratio-btn" data-ratio="2:3">2:3</button>
+                        <button class="ratio-btn" data-ratio="3:2">3:2</button>
+                    </div>
+                    <button id="saveCropBtn" class="stamp">Save PNG</button>
+                    <button id="cancelCropBtn" class="gallery-btn">Cancel</button>
+                </div>
+                <p class="note">edit starts a crop box. the ratio buttons constrain it.</p>
+            </section>
+
+            <section class="panel paper span-12" id="viewer-panel">
+                <div class="panel-head">
+                    <h2><b>04</b> VIEWER</h2>
+                    <span class="jp">閲覧</span>
+                </div>
+                <div class="image-viewport" id="viewport">
+                    <div id="imageContainer"
+                        style="overflow: hidden; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;">
+                        <img id="imageDisplay" style="display: none;" />
+                        <video id="videoDisplay" style="display: none;" controls loop autoplay muted></video>
+                    </div>
+                    <div id="placeholder" class="loading">Enter a directory path and click Scan to begin</div>
+                    <div id="cropOverlay" class="crop-overlay">
+                        <div class="crop-shade top"></div>
+                        <div class="crop-shade bottom"></div>
+                        <div class="crop-shade left"></div>
+                        <div class="crop-shade right"></div>
+                        <div id="cropBox" class="crop-box">
+                            <div class="crop-grid"><span></span><span></span><span></span><span></span></div>
+                            <div class="crop-handle corner nw" data-corner="nw"></div>
+                            <div class="crop-handle corner ne" data-corner="ne"></div>
+                            <div class="crop-handle corner sw" data-corner="sw"></div>
+                            <div class="crop-handle corner se" data-corner="se"></div>
+                        </div>
+                    </div>
+                    <div id="fullscreenHint" class="fullscreen-hint" style="display: none;">Press F or Esc to exit fullscreen</div>
+                </div>
+            </section>
+
+            <section class="panel ink span-12">
+                <div class="panel-head">
+                    <h2><b>05</b> KEYS</h2>
+                    <span class="jp">操作</span>
+                </div>
+                <div class="receipt gallery-keys">
+                    <div class="row"><span class="row-name">left / right</span><span class="leader"></span><span>prev / next image</span></div>
+                    <div class="row"><span class="row-name">page up / down</span><span class="leader"></span><span>prev / next folder</span></div>
+                    <div class="row"><span class="row-name">z</span><span class="leader"></span><span>toggle zoom</span></div>
+                    <div class="row"><span class="row-name">f</span><span class="leader"></span><span>toggle fullscreen</span></div>
+                    <div class="row"><span class="row-name">up / down</span><span class="leader"></span><span>pan when zoomed</span></div>
+                    <div class="row"><span class="row-name">wheel</span><span class="leader"></span><span>prev / next image</span></div>
+                    <div class="row"><span class="row-name">middle click</span><span class="leader"></span><span>toggle zoom</span></div>
+                </div>
+            </section>
+
+            <footer class="band foot span-12">
+                <span>OMLKit // 閲覧</span>
+                <span class="foot-line" aria-hidden="true"></span>
+                <span>PORT 5053</span>
+                <span class="barcode small" aria-hidden="true"></span>
+            </footer>
+        </main>
     </div>
 
     <script>

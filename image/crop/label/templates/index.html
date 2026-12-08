@@ -3,98 +3,127 @@
 <head>
   <meta charset="utf-8" />
   <title>OMLKit</title>
+  <link rel="stylesheet" href="/sheet/sheet.css" />
   <link rel="stylesheet" href="/static/style.css" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
 </head>
 <body>
-  <main class="crop-app">
-    <header class="page-header">
-      <h2 class="subtitle">OMLKit</h2>
-      <h1 class="title">Crop Labeller</h1>
+  <main class="sheet">
+    <header class="band span-12">
+      <div class="band-mark">
+        <span class="logo">OMLKIT</span>
+        <span class="band-slash">//</span>
+        <span class="band-title">切抜</span>
+        <span class="band-sub">crop</span>
+      </div>
+      <div class="band-meta"><span class="band-root">PORT 5051</span></div>
+      <div class="band-stripes" aria-hidden="true"></div>
     </header>
 
-    <div class="layout">
-      <aside id="stats">
-        <div class="card">
-          <div class="panel-header">
-            <h2>Stats</h2>
-          </div>
-          <div class="stat-line"><strong id="imgPos">0 / 0</strong></div>
-          <div class="stat-line">Labelled images: <strong id="labelledCount">0</strong></div>
-          <div class="stat-line">Total labels: <strong id="totalLabels">0</strong></div>
-          <hr />
-          <div class="stat-line section-label"><strong>Per-class totals</strong></div>
-          <ul id="classStats"></ul>
-          <hr />
-          <div class="stat-line section-label"><strong>Per-combination totals</strong></div>
-          <ul id="pairStats"></ul>
-        </div>
-      </aside>
+    <section class="panel ink span-3" id="stats">
+      <div class="panel-head">
+        <h2><b>01</b> STATS</h2>
+        <span class="jp">統計</span>
+      </div>
+      <div class="receipt">
+        <div class="row"><span class="row-name">position</span><span class="leader"></span><strong id="imgPos">0 / 0</strong></div>
+        <div class="row"><span class="row-name">labelled</span><span class="leader"></span><strong id="labelledCount">0</strong></div>
+        <div class="row"><span class="row-name">labels</span><span class="leader"></span><strong id="totalLabels">0</strong></div>
+        <div class="cut" aria-hidden="true"></div>
+        <p class="receipt-label">per class</p>
+        <ul id="classStats" class="crop-list"></ul>
+        <div class="cut" aria-hidden="true"></div>
+        <p class="receipt-label">per combination</p>
+        <ul id="pairStats" class="crop-list"></ul>
+      </div>
+    </section>
 
-      <section id="image-panel" class="card image-card">
-        <div class="panel-header">
-          <h2>Image</h2>
-          <div class="panel-summary">Drag to create or adjust crop boxes</div>
-        </div>
-        <div id="image-container">
-          <img id="img" alt="image" />
-          <div id="selection-layer"></div>
-        </div>
-      </section>
+    <section class="panel paper span-6" id="image-panel">
+      <div class="panel-head">
+        <h2><b>02</b> IMAGE</h2>
+        <span class="panel-tail">drag to create or adjust crop boxes</span>
+        <span class="jp">画像</span>
+      </div>
+      <div id="image-container">
+        <img id="img" alt="image" />
+        <div id="selection-layer"></div>
+      </div>
+    </section>
 
-      <aside id="right-panel">
-        <div class="card controls">
-          <div class="panel-header">
-            <h2>Controls</h2>
-          </div>
-          <div class="row">
-            <button id="saveBtn">Save</button>
-            <button id="deleteSelBtn">Delete Selected</button>
-          </div>
-          <div class="row">
-            <button id="prevBtn">Prev</button>
-            <label class="nav-gap">Gap <input id="navGapInput" type="number" min="0" step="1" value="0" /></label>
-            <button id="nextBtn">Next</button>
-            <button id="randomBtn">Random</button>
-          </div>
-          <div class="row">
-            <button id="prevLabelledBtn">Prev Labelled</button>
-            <button id="nextLabelledBtn">Next Labelled</button>
-          </div>
-          <div class="row search-row">
-            <input id="imageSearchInput" type="text" placeholder="Image name/part" />
-            <button id="imageSearchBtn">Search</button>
-            <span id="imageSearchStatus" aria-live="polite"></span>
-          </div>
-          <div class="row">
-            <label class="field-label">Class
-              <select id="classSelect">
-                <option value="0">face</option>
-                <option value="1">head_shot</option>
-                <option value="2">half_body</option>
-                <option value="3">cowboy_shot</option>
-                <option value="4">three_quarter</option>
-                <option value="5">full_body</option>
-              </select>
-            </label>
-            <label class="field-label">Ratio
-              <select id="ratioSelect">
-                {% for r in ratio_order %}
-                <option value="{{ r }}">{{ r }}</option>
-                {% endfor %}
-              </select>
-            </label>
-          </div>
-        </div>
+    <section class="panel ink span-3">
+      <div class="panel-head">
+        <h2><b>03</b> BOXES</h2>
+        <span class="jp">矩形</span>
+      </div>
+      <ul id="boxesList" class="boxes crop-boxes"></ul>
+    </section>
 
-        <div class="card">
-          <div class="panel-header">
-            <h2>Boxes on this image</h2>
-          </div>
-          <ul id="boxesList" class="boxes"></ul>
-        </div>
-      </aside>
+    <div id="right-panel" class="crop-controls">
+    <section class="panel ink span-4">
+      <div class="panel-head">
+        <h2><b>04</b> NAV</h2>
+        <span class="jp">移動</span>
+      </div>
+      <div class="crop-row">
+        <button id="prevBtn" class="crop-btn">Prev</button>
+        <label class="crop-gap">Gap <input id="navGapInput" type="number" min="0" step="1" value="0" /></label>
+        <button id="nextBtn" class="crop-btn">Next</button>
+        <button id="randomBtn" class="crop-btn">Random</button>
+      </div>
+      <div class="crop-row">
+        <button id="prevLabelledBtn" class="crop-btn">Prev Labelled</button>
+        <button id="nextLabelledBtn" class="crop-btn">Next Labelled</button>
+      </div>
+      <div class="crop-row crop-search">
+        <input id="imageSearchInput" type="text" placeholder="Image name/part" />
+        <button id="imageSearchBtn" class="crop-btn">Search</button>
+        <span id="imageSearchStatus" class="crop-status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel ink span-4">
+      <div class="panel-head">
+        <h2><b>05</b> CLASS</h2>
+        <span class="jp">分類</span>
+      </div>
+      <label class="crop-field">Class
+        <select id="classSelect">
+          <option value="0">face</option>
+          <option value="1">head_shot</option>
+          <option value="2">half_body</option>
+          <option value="3">cowboy_shot</option>
+          <option value="4">three_quarter</option>
+          <option value="5">full_body</option>
+        </select>
+      </label>
+      <label class="crop-field">Ratio
+        <select id="ratioSelect">
+          {% for r in ratio_order %}
+          <option value="{{ r }}">{{ r }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </section>
+
+    <section class="panel ink span-4">
+      <div class="panel-head">
+        <h2><b>06</b> SAVE</h2>
+        <span class="jp">保存</span>
+      </div>
+      <div class="crop-row">
+        <button id="saveBtn" class="stamp">Save</button>
+        <button id="deleteSelBtn" class="crop-btn crop-danger">Delete Selected</button>
+      </div>
+      <p class="note">save writes every box on this image. delete removes the selected box only.</p>
+    </section>
     </div>
+
+    <footer class="band foot span-12">
+      <span>OMLKit // 切抜</span>
+      <span class="foot-line" aria-hidden="true"></span>
+      <span>PORT 5051</span>
+      <span class="barcode small" aria-hidden="true"></span>
+    </footer>
   </main>
 
   <script>

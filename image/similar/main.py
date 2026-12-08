@@ -5,12 +5,17 @@ import os
 from pathlib import Path
 from flask import Flask
 
+from utils.web.sheet import mount
+
 from . import routes
 
 app = Flask(__name__,
+
     template_folder=os.path.join(os.path.dirname(__file__), "templates"),
     static_folder=os.path.join(os.path.dirname(__file__), "static"),
 )
+
+mount(app)
 
 
 def main() -> None:
