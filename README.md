@@ -752,7 +752,9 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--denoiser-dir` reads the denoiser quant files from `<dir>/<variant>` instead of `<root>/flux3/model/transformer/<variant>`. `config.json` stays in the model tree
   - `--stream-denoiser` streams the quantized weights from pinned host memory, one layer at a time
   - `--vae-tiling` decodes the VAE in overlapping 512 px tiles. Lowers the peak VRAM a lot at large output sizes, and avoids the shared-memory spill. Default diffusers tiling uses 1024 px tiles, which still peaks at 5.1 GiB at 864x1280
-  - `--loras "path1:1.0,path2:0.7"` applies LoRA checkpoints
+  - `--loras "path1:1.0,path2:0.7"` applies LoRA checkpoints. Both the repo layout and the
+    ComfyUI / ai-toolkit layout load, and the rank comes from the stored factors, so the
+    checkpoint needs no `rank` or `alpha` metadata
   - `--max-temp` sleeps between denoise steps to hold the GPU under a temperature. The cooldown depth is the measured rise of the previous burst, so it adapts to the machine. `flux3.sample` uses the same guard
   - The denoiser runs its block activations in fp16. The residual streams, the text stream, the norms, the modulation linears, `context_embedder`, and the output projection stay in fp32
   - The VAE runs in fp32, the dtype of the shipped file, for both encode and decode. Nothing in `AutoencoderKLFlux2` is listed in `_keep_in_fp32_modules`, so no cast is required by diffusers
@@ -767,6 +769,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--prompt`
   - `--prompt-file`
   - `--images`
+  - `--output` (default: `<root>/flux3/outputs/<timestamp>.png`)
   - `--width`, `--height`
   - `--steps`
   - `--seed`
@@ -802,6 +805,7 @@ The quant CLIs write only the quant file. They create the missing folders in `<r
   - `--stream-denoiser` keeps the quantized weights in pinned host memory and copies each layer onto the GPU for its own multiply. It leaves gradient checkpointing on
   - `--max-temp` sleeps between steps to hold the GPU under a temperature. The cooldown depth is the measured rise of the previous burst, so it adapts to the machine
   - The checkpoints load with `flux3.gen --loras`
+  - `--model` accepts a ComfyUI / ai-toolkit checkpoint as well as a repo checkpoint
   - Runs the same fp16 block activations and fp32 residual streams as `flux3.gen`, so a LoRA trains and renders on the same path
 - Examples
   - `python -m flux3.train.main --root "/root" --project "/data/flux3_dataset" --trigger "TOK"`

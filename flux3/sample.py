@@ -11,6 +11,7 @@ from pathlib import Path
 
 from flux2.sample import _list_step_checkpoints, _parse_sample_indices, _resolution_from_ratio
 from flux3.config import resolve_model_root
+from flux3.lora.formats import read_lora_file
 from utils.thermal import ThermalGovernor
 
 DEFAULT_SAMPLE_SEED = 19930625
@@ -103,20 +104,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _read_lora_metadata(checkpoints: list[tuple[int, Path]]) -> tuple[int, int]:
-    from safetensors import safe_open
-
-    for _step_number, checkpoint_path in checkpoints:
-        try:
-            with safe_open(str(checkpoint_path), framework="pt") as handle:
-                metadata = handle.metadata()
-        except Exception:
-            continue
-        if metadata is not None:
-            return int(metadata["rank"]), int(metadata["alpha"])
-    raise RuntimeError("Could not read safetensors metadata from any checkpoint.")
-
-
 def main() -> None:
     args = parse_args()
 
@@ -163,7 +150,7 @@ def main() -> None:
 
     import torch
 
-    from flux2.lora.loader import load_checkpoint as load_lora_checkpoint
+    from flux3.lora.inject import load_lora
     from flux2.lora.model import inject_trainable_lora_modules
     from flux2.gen import _on_device
     from flux2.train.images import normalize_image_latent_resolution
@@ -275,7 +262,9 @@ def main() -> None:
     else:
         print("2. Encode the negative prompt ... skipped")
 
-    lora_rank, lora_alpha = _read_lora_metadata(checkpoints)
+    loras_by_step = {step: read_lora_file(path) for step, path in checkpoints}
+    lora_rank = max(lora.rank for lora in loras_by_step.values())
+    lora_alpha = lora_rank
     print(f"  * lora rank/alpha from checkpoint: r={lora_rank}, a={lora_alpha}")
 
     print("3. Load denoiser ...")
@@ -383,7 +372,7 @@ def main() -> None:
     for step_number, checkpoint_path in checkpoints:
         print(f"  * step {step_number}: {checkpoint_path}")
         step_start = time.perf_counter()
-        load_lora_checkpoint(denoiser, checkpoint_path)
+        load_lora(denoiser, loras_by_step[step_number])
         rendered = denoise_samples(step_number)
         move_unstreamed_modules_to(denoiser, torch.device("cpu"))
         torch.cuda.empty_cache()

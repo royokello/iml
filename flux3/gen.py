@@ -103,30 +103,6 @@ def _enable_vae_tiling(vae) -> int:
     return _VAE_TILE_SIZE
 
 
-def _inject_loras(denoiser, loras: dict[str, float]) -> int:
-    from flux2.lora import inject_trainable_lora_modules
-    from flux3.lora.config import FLUX3_LORA_TARGETS
-    from safetensors import safe_open
-
-    lora_rank = None
-    lora_alpha = None
-    for lora_path in loras:
-        with safe_open(str(lora_path), framework="pt") as handle:
-            metadata = handle.metadata() or {}
-        lora_rank = int(metadata["rank"])
-        lora_alpha = int(metadata["alpha"])
-        break
-    if lora_rank is None or lora_alpha is None:
-        raise RuntimeError("Could not read rank/alpha metadata from LoRA checkpoint.")
-    injected = inject_trainable_lora_modules(
-        denoiser,
-        target_linear_names=FLUX3_LORA_TARGETS,
-        rank=lora_rank,
-        alpha=lora_alpha,
-    )
-    return len(injected)
-
-
 @contextlib.contextmanager
 def _denoiser_on_device(denoiser, device, *, stream_denoiser: bool):
     """Place a caller denoiser for one denoise pass. Restore it on exit."""
@@ -360,7 +336,7 @@ def generate_image(
         resize_reference,
     )
     from flux3.text_encoder.loader import load_flux3_text_encoder
-    from flux2.lora.loader import load_checkpoint as load_lora_checkpoint
+    from flux3.lora.inject import apply_loras
     from utils.quant.streaming import (
         enable_streaming,
         move_unstreamed_modules_to,
@@ -498,7 +474,7 @@ def generate_image(
             transformer = copy.deepcopy(denoiser)
     if loras:
         print("  * applying loras ...")
-        print(f"    injected lora modules: {_inject_loras(transformer, loras)}")
+        print(f"    injected lora modules: {apply_loras(transformer, loras)}")
     if owns_denoiser:
         if stream_denoiser:
             if enable_streaming(transformer):
@@ -506,19 +482,6 @@ def generate_image(
             move_unstreamed_modules_to(transformer, device)
         else:
             transformer = transformer.to(device)
-    if loras:
-        from flux2.lora import TrainableLoraLinear
-
-        for lora_path, strength in loras.items():
-            print(f"    {lora_path} [{strength:.2f}]")
-            load_lora_checkpoint(transformer, lora_path)
-            if strength != 1.0:
-                scale = strength ** 0.5
-                for module in transformer.modules():
-                    if isinstance(module, TrainableLoraLinear):
-                        module.lora_A.data.mul_(scale)
-                        module.lora_B.data.mul_(scale)
-
     torch.cuda.synchronize(device)
     placement = (
         contextlib.nullcontext()
@@ -580,6 +543,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--images",
         help='Optional comma-separated reference image paths, for example "img1.png, img2.png".',
+    )
+    parser.add_argument(
+        "--output",
+        help="Output image path. Default: <root>/flux3/outputs/<timestamp>.png.",
     )
     parser.add_argument("--width", type=int, default=512, help="Output width. Default: 512.")
     parser.add_argument("--height", type=int, default=512, help="Output height. Default: 512.")
@@ -710,9 +677,13 @@ def main() -> None:
         governor=governor,
     )
 
-    output_dir = Path(args.root).expanduser().resolve() / "flux3" / "outputs"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{time.strftime('%Y-%m-%d-%H-%M-%S', time.localtime())}.png"
+    if args.output is not None:
+        output_path = Path(args.output).expanduser()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        output_dir = Path(args.root).expanduser().resolve() / "flux3" / "outputs"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / f"{time.strftime('%Y-%m-%d-%H-%M-%S', time.localtime())}.png"
     metadata = {
         "seed": args.seed,
         "steps": steps,

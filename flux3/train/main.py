@@ -8,7 +8,6 @@ from collections import deque
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file as safe_load_file
 from safetensors.torch import save_file
 from torch.utils.checkpoint import checkpoint as checkpoint_fn
 
@@ -19,6 +18,8 @@ from flux2.train.main import _ensure_grad_norm_column, _parse_ma_windows, _plot_
 from flux3.config import SCHEDULER_SHIFT, resolve_model_root
 from flux3.denoiser.loader import load_flux3_denoiser
 from flux3.lora.config import FLUX3_LORA_ALPHA, FLUX3_LORA_RANK, FLUX3_LORA_TARGETS
+from flux3.lora.formats import read_lora_file
+from flux3.lora.inject import load_lora
 from flux3.models.denoiser.precision import COMPUTE_DTYPE
 from flux3.train.sources import create_flux3_dataset
 from utils.format import format_duration
@@ -189,15 +190,10 @@ def main(
         if not lora_init_checkpoint.is_file():
             raise FileNotFoundError(f"Init LoRA checkpoint not found: {lora_init_checkpoint}")
 
-        init_state = safe_load_file(str(lora_init_checkpoint), device="cpu")
-        first_lora_a = next((key for key in init_state if key.endswith(".lora_A.weight")), None)
-        if first_lora_a is not None:
-            checkpoint_rank = init_state[first_lora_a].shape[0]
-            if checkpoint_rank != rank:
-                print(f"  * WARNING: checkpoint rank {checkpoint_rank} != configured rank {rank}")
-        del init_state
-
-        load_lora_checkpoint(transformer, lora_init_checkpoint)
+        init_lora = read_lora_file(lora_init_checkpoint)
+        if init_lora.rank != rank:
+            print(f"  * WARNING: checkpoint rank {init_lora.rank} != configured rank {rank}")
+        load_lora(transformer, init_lora)
         print(f"  * initialized from checkpoint: {lora_init_checkpoint}")
 
         possible_optimizer = lora_init_checkpoint.with_suffix(".optimizer.pt")
