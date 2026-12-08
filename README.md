@@ -30,6 +30,7 @@ OMLKit (Okello ML Kit) is a toolkit for image, video, and diffusion model workfl
     - [`image.crop`](#imagecrop)
   - [Video](#video)
     - [`video.extract`](#videoextract)
+    - [`video.character`](#videocharacter)
     - [`video.group`](#videogroup)
     - [`video.loop`](#videoloop)
     - [`video.grid.generate`](#videogridgenerate)
@@ -380,6 +381,30 @@ A Flask-based web interface for finding and exporting near-duplicate images usin
   - `python -m video.extract --input "videos" --output "frames_native" --frames 2 --time second`
   - `python -m video.extract --input "videos" --output "all_frames" --all --collate`
   - `python -m video.extract.select --root "/tools" --port 5052`
+
+#### `video.character`
+- Features
+  - Groups the frames of a video into one folder per character, using reference faces or crops
+  - `--matcher faces` (default) uses OpenCV YuNet detection plus SFace embeddings. Best for live action.
+  - `--matcher dinov2` uses DINOv2 patch matching. Best for drawn art, where face detectors fail.
+  - Saves the original full frame in each folder. It never writes a crop.
+  - Writes `_scores.csv` with the score, margin, and matched box of every frame, plus `_preview/<character>.jpg`
+- Usage
+  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --ref "woman=D:/work/woman.jpg"`
+  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --ref "woman=D:/work/woman_front.jpg" --ref "woman=D:/work/woman_profile.jpg" --ref "man=D:/work/man.jpg"`
+  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/characters" --refs '"D:/work/w1.jpg", "D:/work/w2.jpg"' --name woman`
+  - `python -m video.character -i "D:/video/ep01.mp4" -o "D:/work/out" --ref "woman=D:/work/woman.jpg" --limit 20 --preview 20`
+- Notes
+  - `--ref NAME=PATH` is repeatable. Repeat the same name to add more crops of one character.
+  - `--refs` takes comma-separated or space-separated paths, each optionally quoted. All of them belong to `--name` (default `character`).
+  - `--face-models` defaults to `D:/Models/opencv-face` and must hold `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx`.
+  - `--threshold` defaults to 0.40 for faces. Raise it to reject weak matches; lower it to keep more.
+  - `--clean` deletes PNGs in the character folders before writing, so a rerun does not keep stale frames.
+  - `--crop-face` saves the matched face crop instead of the full frame; `--crop-scale` (default 2.5) sizes the crop as a multiple of the face box, centered on it. With several faces in one frame the names get `_f0`, `_f1` suffixes.
+- `--crop-ratio` sets the crop shape, default `1:1`. Accepts `4:5`, `16x9`, or a decimal like `1.5`.
+- Letterbox and pillarbox bars are found per frame and excluded from the crop, so no black edges reach the output.
+  - The `box` column in `_scores.csv` is audit metadata only. Nothing is cropped with it.
+  - Reference images are read-only.
 
 #### `video.group`
 - Features
