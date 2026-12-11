@@ -28,7 +28,9 @@ OMLKit (Okello ML Kit) is a toolkit for image, video, and diffusion model workfl
     - [`image.cull`](#imagecull)
     - [`image.rank`](#imagerank)
     - [`image.crop`](#imagecrop)
+    - [`image.ascii`](#imageascii)
   - [Video](#video)
+    - [`video.ascii`](#videoascii)
     - [`video.extract`](#videoextract)
     - [`video.character`](#videocharacter)
     - [`video.group`](#videogroup)
@@ -362,7 +364,80 @@ A Flask-based web interface for finding and exporting near-duplicate images usin
      - Resize long side: `python -m image.crop.main --project "/proj" --stage 1 --resolution 768 --classes 0 1 2 3 4 5`
      - `--classes` filters by base class id (all of its ratios)
 
+#### `image.ascii`
+- Features
+  - Renders an image as ASCII art with three glyph styles: `letters`, `blocks` (half blocks), and `dots` (2x4 braille, the default)
+  - Writes UTF-8 text to stdout, one image with `-o` (PNG/JPEG/BMP/WebP), or a `.txt` with `-o`
+  - `--save-text` adds a `.txt` beside the image with the same stem: `-o dots.png --save-text` also writes `dots.txt`. Color escapes are kept, so `cat dots.txt` redraws the colored picture in a terminal, and the same file is the plain-text form of the image
+  - `-o` takes one path. A second `-o` is an error rather than a silent replace
+  - `--color` picks the colour family: `none`/`mono` for glyphs only, `truecolor`/`ansi` for the image's own 24-bit colour, or a named ramp that maps the tone to a two-stop curve: `gray`, `red`, `green`, `blue`, `amber`, `sepia`, `blueprint`. Default: `none`
+  - Custom ramps: `--color "#ff0000"` ramps from black to that colour, and `--color "#300000:#ffb090"` runs between two stops. The ramp must brighten as the tone rises, or the tool rejects it. Quote hex in PowerShell, where `#` starts a comment
+  - A pure primary carries the tone in one channel, so it prints darker than grey: at full tone red reaches 30% of white's brightness, green 59%, and blue 11%. On a light canvas use `--bg-color black`, or a two-stop ramp whose light end is bright
+  - `gray` alone tints the ink and lets the canvas show through; add `--color-bg` to fill every cell with its shade for a solid plate. `--color-bg` needs a colour
+  - `--bg-color` sets the raster canvas: `white` (default), `black`, `#rrggbb`, or `transparent`. Ink flips to contrast with it, and on a light canvas the glyph polarity flips so dark areas get ink
+  - Raster output is drawn at 2x and downscaled with Lanczos, which antialiases dot and block edges
+  - `--res` sets the character count on the shortest image side (default `128`); the other side follows the image aspect and `--cell-aspect` (default `2.0`)
+  - `--dither` applies Atkinson to `dots` and Floyd-Steinberg elsewhere; on by default, `--no-dither` for hard edges
+  - `--contrast auto` (the default) stretches the 1st-99th percentile tone range first, so a bright image does not collapse to an outline; `--contrast none` keeps the raw levels
+  - `--threshold auto` (the default) picks an Otsu cut per image; a number from 0 to 1 forces a fixed cut. Dithering overrides both
+  - The `letters` ramp is ordered by measured glyph ink, not by assumption (the default 20 glyphs span 0 to 0.258 coverage). A custom `--ramp` is reordered the same way
+  - Raster output draws blocks and dots as geometry, so those styles never depend on font glyph coverage
+- Examples
+  - `python -m image.ascii -i "photo.png"` (dots, res 128)
+  - `python -m image.ascii -i "photo.png" --style dots --color truecolor --color-bg -o "dots.png"`
+  - `python -m image.ascii -i "photo.png" --style dots --res 200 -o "dots.png" --save-text`
+  - `python -m image.ascii -i "photo.png" --style blocks --color truecolor -o "blocks.png" --save-text`
+  - `python -m image.ascii -i "photo.png" --style letters --res 160 --color truecolor --color-bg -o "letters.png"`
+  - `python -m image.ascii -i "photo.png" --style dots --color gray -o "gray.png"`
+  - `python -m image.ascii -i "photo.png" --color red -o "red.txt"`
+  - `python -m image.ascii -i "photo.png" --color sepia -o "sepia.png"`
+  - `python -m image.ascii -i "photo.png" --color "#300000:#ffb090" -o "warm.png" --bg-color black`
+- Useful args
+  - `--threshold` (default `auto`), `--contrast` (default `auto`), `--dither/--no-dither`, `--gamma` (default `1.0`), `--invert`, `--cell-aspect` (default `2.0`), `--cell-px` (raster cell width, default `8`), `--font`, `--bg-color`, `--save-text`
+
 ### Video
+
+#### `video.ascii`
+- Features
+  - Plays a video as ASCII art in the terminal, or encodes it to a video file with `--output`
+  - Decodes through an ffmpeg rawvideo pipe and draws each frame in place
+  - Styles `letters`, `blocks`, and `dots` (the default), with the same render options as `image.ascii`
+  - `--res` sets the character lines on the shortest side (default `64`); `--fit` lowers it until the grid fits the window
+  - `--color` takes the same values as `image.ascii`: `none`, `truecolor`, a named ramp, or a `#rrggbb[:#rrggbb]` ramp. A ramp tints the picture in both playback and `--output`
+  - `--fps` sets the draw rate (default: the source rate, up to 60); `--speed` sets the start rate
+  - `--start` and `--end` trim the clip; `--loop` repeats it
+  - Dithering defaults to `--dither-method ordered` (Bayer), which is vectorised and holds the frame rate. `noise` uses a fixed random threshold map with no screen pattern; `atkinson` and `fs` diffuse the error and cost about 40x more per frame
+  - A frame more than two intervals late is dropped, so a slow render never becomes slow motion
+  - `--stats` prints the achieved rate and the drop count when playback ends
+  - Live keys in a terminal: `space` pauses and resumes, `q` or `Esc` quits, `+` and `-` step the speed through 1/4, 1/2, 1, 2, and 4, and the left and right arrows seek 5 seconds
+  - Keys are off when stdout is not a terminal; `--no-keys` forces them off
+  - `--ffmpeg` takes a binary or path, and `--ffprobe` defaults to the ffprobe beside it
+- Output files
+  - `--output PATH` (or `-o`) writes a video file instead of playing. Nothing is drawn in the terminal
+  - The extension picks the container and codec: `.mp4`, `.m4v`, `.mov`, `.mkv` and `.ts` use H.264 with `yuv420p`, `.webm` uses VP9, `.gif` uses GIF
+  - `--codec` takes any encoder name from `ffmpeg -encoders` and overrides the extension; a name the local ffmpeg does not have fails before the first frame
+  - `--crf` (default `20`) or `--bitrate 8M` set the quality target; `--preset` (default `medium`) trades encode speed for size; `--pix-fmt` overrides the pixel format
+  - `--cell-px` (default `8`) sets the cell width, so each cell is `8x16` pixels; `--res 48` then gives a 1368x768 file
+  - `--bg-color` sets the canvas (`black`, `white`, `#rrggbb`, or `transparent`; default `black`); `--font` picks the letters font
+  - Output is silent by default; `--audio` muxes the source track by copy, or as Opus when the container is WebM
+  - `--output-force` replaces an existing file; without it the tool refuses and writes nothing
+  - `--fit`, `--speed`, `--loop` and the live keys apply to playback only, and are rejected with `--output`
+- Examples
+  - `python -m video.ascii -i "clip.mp4"` (dots, res 64, mono)
+  - `python -m video.ascii -i "clip.mp4" --fit --stats`
+  - `python -m video.ascii -i "clip.mp4" --res 32 --fps 8 --color truecolor`
+  - `python -m video.ascii -i "clip.mp4" --start 60 --end 90 --loop 2 --style blocks`
+  - `python -m video.ascii -i "clip.mp4" --ffmpeg "ffmpeg" --fit`
+  - `python -m video.ascii -i "clip.mp4" -o "ascii.mp4" --res 48 --fps 24 --color truecolor --stats`
+  - `python -m video.ascii -i "clip.mp4" -o "ascii.webm" --style blocks --res 32 --crf 34`
+  - `python -m video.ascii -i "clip.mp4" -o "ascii.gif" --res 24 --fps 12 --start 10 --end 16`
+  - `python -m video.ascii -i "clip.mp4" -o "sepia.mp4" --color sepia --res 48`
+- Useful args
+  - `--res` (default `64`), `--fps` (default: source rate, up to `60`), `--speed` (default `1.0`), `--start`, `--end`, `--loop`, `--fit`, `--stats`, `--no-keys`, `--dither-method` (default `ordered`), `--dither/--no-dither`, `--contrast` (default `auto`), `--threshold` (default `auto`), `--gamma`, `--invert`, `--style`, `--color` (default `none`; named ramps or `#rrggbb[:#rrggbb]`), `--color-bg`, `--cell-aspect`, `--ffmpeg`, `--ffprobe`
+  - Output: `--output`/`-o`, `--codec`, `--crf` (default `20`), `--bitrate`, `--preset` (default `medium`), `--pix-fmt`, `--cell-px` (default `8`), `--font`, `--bg-color` (default `black`), `--audio`, `--output-force`
+- Performance
+  - Mono holds the target rate at `--res 128`. Colour is bound by terminal output, not by rendering: a colour frame at `res 128` is about 1 MB of escape codes, so `res 64` or lower is the practical limit for colour
+  - Writing a file is bound by the raster, not by ffmpeg: about 70 ms per frame at `res 32`, 170 ms at `res 48`, and 300 ms at `res 64`, so a 10 second clip at `res 48` takes roughly 45 seconds
 
 #### `video.extract`
 - Features
@@ -1300,15 +1375,16 @@ Every job path may be relative to the root or absolute. A reference image is lin
 - Features
   - `serve` starts the GPU host and binds the dashboard to `127.0.0.1:5054`
   - A `gen` becomes a coordinator plus `te`, `vae_encode` (references only), `denoise`, and `vae_decode`
-  - The coordinator creates one stage per visit, then goes to the bottom of the queue
-  - Stages run by promotion, then by kind (vae, then te, then denoise, then train), then priority, then by whether their model is already loaded, then by queue index
-  - A coordinator takes the rank of the stage it can create next, so a chain that is ready to decode runs before the denoise block. A coordinator still waiting on its stage runs last
+  - The coordinator creates every stage whose prerequisites are done, then goes to the bottom of the queue. The text encode and the reference encode need nothing, so one visit creates both and the queue tail is `te`, `vae_encode`, then the coordinator
+  - Stages run by promotion, then by kind (te, then vae, then denoise, then train), then priority, then by whether their model is already loaded, then by queue index. A batch therefore drains as a text block, a reference block, a denoise block, then a decode block, with no model swap inside a block
+  - A coordinator takes the rank of the first stage it can create now, by the same prerequisites, so a chain that is ready to decode runs before the denoise block. A coordinator still waiting on a stage runs last
   - Loading from storage is the default: a stage loads its model, runs, then releases it
   - `--cache` keeps the listed models loaded for reuse. Names are `te-<quant>`, `vae`, and `<variant>-<quant>` such as `te-q8`, `vae`, and `distill-q4-max`
   - A cached model moves to the card for its stage and returns to host memory when the queue moves to another model family
   - When a stage finishes, every queued job that needs the same model is moved ahead of the rest and the model stays on the card, so a run of `te` or `vae` jobs loads once
   - A denoise job with a LoRA applies the mixture to the loaded denoiser. A queued denoise with the same mixture is promoted too; a different mixture reloads the denoiser from storage
   - `stream_denoiser` is a per-job `gen` field. `true` keeps the quantized denoiser in pinned host memory and copies one layer onto the card at a time, so a 1024 job fits on a 6 GB card. Every other tensor of the model, such as the modulation linears and the norms, still goes on the card. The loaded denoiser records its mode; a job that asks for the other mode reloads it. The manifest column accepts `1` or `0`
+  - `ref_size` is a per-job `gen` field and a manifest column. It sets the reference short side in pixels and defaults to `512`. The reference token grid is `ref_size / 16` per side, so a `512` reference on a `512` output is 1:1. Use `ref_size` equal to the output short side to keep that ratio, such as `1024` with a `1024` output
   - Admission uses the five caps only; there are no byte estimates and no reserve
   - `serve` takes the server root from `--root` or from a settings file named by `--config`
   - There is no default settings file; settings from the dashboard last for the session without `--config`
@@ -1320,7 +1396,7 @@ Every job path may be relative to the root or absolute. A reference image is lin
   - A job folder lives at `<root>/manager/jobs/active/<id>/`; a finished job moves to `completed/`
   - After the next stage holds its own copy of a stage's output, the coordinator deletes that stage's saved files. When a chain ends, every stage folder is pruned. `job.json` and `log.txt` stay
   - `serve` requeues an interrupted stage, clears the hot promotion of the previous run, and removes completed folders older than 7 days. After a restart the queue starts with vae stages, then te, then denoise
-  - `--max-temp` holds the GPU under a temperature by cooling between denoise steps, the same guard as `flux3.gen`. The cooldown depth is the measured rise of the previous burst. It is off by default and the dashboard edits it live
+  - `--max-temp` holds the GPU under a temperature. The denoise loop cools between steps, and the queue also reads the card before each admission: while the card is at or above the limit, no job starts. The cooldown depth is the measured rise of the previous burst. It is off by default and the dashboard edits it live
   - `watch` opens the SSH tunnel and starts the sync agent; `agent` runs only the agent
   - The agent reads its dataset tree from `--local-root`, relative to `data/<dataset>` paths
   - `status`, `jobs`, `submit`, `cancel`, `logs`, `push`, and `pull` talk to the host over the tunnel
