@@ -63,6 +63,44 @@ def _sample_offsets(duration: float, sample_length: float, num_samples: int) -> 
     return offsets
 
 
+def _target_dimensions(width: int, height: int, resolution: int) -> Tuple[int, int]:
+    """Return the encode frame size for a source.
+
+    `resolution` is the shortest side. The other side keeps the source aspect
+    ratio, rounded up to the nearest even value. The analysis samples, the SSIM
+    comparison, and the final encode all use this size.
+
+    Args:
+        width: Source width in pixels.
+        height: Source height in pixels.
+        resolution: Target shortest side in pixels.
+
+    Returns:
+        A ``(width, height)`` tuple for the encoded frame. Returns
+        ``(0, resolution)`` when the source dimensions are unknown.
+    """
+    if width <= 0 or height <= 0:
+        return (0, resolution)
+    if width <= height:
+        out_w = resolution
+        out_h = int(round(resolution * height / width))
+    else:
+        out_h = resolution
+        out_w = int(round(resolution * width / height))
+    if out_w % 2:
+        out_w += 1
+    if out_h % 2:
+        out_h += 1
+    return (out_w, out_h)
+
+
+def _is_upscale(width: int, height: int, resolution: int) -> bool:
+    """Return True when `resolution` exceeds the shortest side of the source."""
+    if width <= 0 or height <= 0:
+        return False
+    return resolution > min(width, height)
+
+
 def _compute_ssim(ffmpeg: str, distorted: str, reference: str,
                    width: int, height: int, verbose: bool = False) -> float:
     vf = (
@@ -133,8 +171,9 @@ def _extract_reference_sample(ffmpeg: str, input_path: str, output_path: str,
 
 
 def _encode_analysis_sample(ffmpeg: str, input_path: str, output_path: str,
-                             height: int, crf: int, preset: str, verbose: bool) -> None:
-    scale = f"scale=-2:{height}:flags=bicubic"
+                             target_w: int, target_h: int, crf: int, preset: str,
+                             verbose: bool) -> None:
+    scale = f"scale={target_w}:{target_h}:flags=bicubic"
     cmd = [
         ffmpeg, "-y",
         "-i", input_path,
@@ -165,9 +204,14 @@ def _find_optimal_crf(ffmpeg: str, ffprobe: str, input_path: str, resolution: in
     duration = meta["duration_s"]
     ref_width = meta["width"]
     ref_height = meta["height"]
+    cmp_width, cmp_height = _target_dimensions(ref_width, ref_height, resolution)
 
     if duration < 1:
         raise RuntimeError(f"Video too short ({duration:.1f}s) for analysis")
+
+    if verbose:
+        print(f"Source {ref_width}x{ref_height} -> encode {cmp_width}x{cmp_height} "
+              f"(SSIM compared at encode size)")
 
     with tempfile.TemporaryDirectory(prefix="omlkit_encode_") as tmpdir:
         offsets = _sample_offsets(duration, sample_length, num_samples)
@@ -185,18 +229,25 @@ def _find_optimal_crf(ffmpeg: str, ffprobe: str, input_path: str, resolution: in
         for i, ref_path in enumerate(ref_samples):
             for crf in crfs:
                 enc_path = os.path.join(tmpdir, f"enc_{i:03d}_crf_{crf}.mp4")
-                _encode_analysis_sample(ffmpeg, ref_path, enc_path, resolution, crf, preset, verbose)
-                ssim = _compute_ssim(ffmpeg, enc_path, ref_path, ref_width, ref_height, verbose)
+                _encode_analysis_sample(ffmpeg, ref_path, enc_path, cmp_width, cmp_height,
+                                        crf, preset, verbose)
+                ssim = _compute_ssim(ffmpeg, enc_path, ref_path, cmp_width, cmp_height, verbose)
                 crf_ssims[crf].append(ssim)
                 if verbose:
                     print(f"  Sample {i}, CRF {crf}: SSIM = {ssim:.4f}")
 
         avg_ssims = {}
+        dropped = []
         for crf, values in crf_ssims.items():
             valid = [v for v in values if not (isinstance(v, float) and math.isnan(v))]
-            avg_ssims[crf] = sum(valid) / len(valid) if valid else 0.0
+            if not valid:
+                dropped.append(crf)
+                continue
+            avg_ssims[crf] = sum(valid) / len(valid)
 
         if verbose:
+            if dropped:
+                print(f"\nDropped CRFs with no valid SSIM: {dropped}")
             print("\nAverage SSIM per CRF:")
             for crf in sorted(avg_ssims):
                 print(f"  CRF {crf}: {avg_ssims[crf]:.4f}")
@@ -229,7 +280,8 @@ def _find_optimal_crf(ffmpeg: str, ffprobe: str, input_path: str, resolution: in
                 return optimal_crf, analysis_data
 
         raise RuntimeError(
-            f"Knee point detection failed: {len(sorted_crfs)} CRF values tested, "
+            f"Knee point detection failed: {len(sorted_crfs)} CRF values with valid "
+            f"SSIM ({len(dropped)} dropped: {dropped if dropped else 'none'}), "
             "no valid knee point found"
         )
 
@@ -276,7 +328,13 @@ def _encode_video(ffmpeg: str, ffprobe: str, input_path: str, output_path: str,
                    resolution: int, crf: int, preset: str, verbose: bool,
                    audio_bitrate: int | None = None,
                    audio_layout: dict | None = None) -> dict:
-    scale = f"scale=-2:{resolution}:flags=bicubic"
+    meta = _ffprobe_meta(ffprobe, input_path)
+    target_w, target_h = _target_dimensions(meta["width"], meta["height"], resolution)
+    scale = f"scale={target_w}:{target_h}:flags=bicubic"
+    out_path = Path(output_path)
+    tmp_path = out_path.with_name(f".{out_path.stem}.omlkit-tmp{out_path.suffix}")
+    if verbose:
+        print(f"Encode size: {target_w}x{target_h}")
     cmd = [ffmpeg]
     if verbose:
         cmd += ["-loglevel", "verbose"]
@@ -319,13 +377,26 @@ def _encode_video(ffmpeg: str, ffprobe: str, input_path: str, output_path: str,
             cmd += ["-c:a", "copy"]
     else:
         cmd += ["-c:a", "copy"]
-    cmd += ["-c:s", "copy", "-c:t", "copy", output_path]
+    cmd += ["-c:s", "copy", "-c:t", "copy", str(tmp_path)]
     if verbose:
         print("Encoding:", " ".join(cmd))
     rc, out, err = _run_cmd(cmd, verbose)
+    if rc == 0:
+        try:
+            os.replace(tmp_path, out_path)
+        except OSError as e:
+            rc = 1
+            err = (f"Encoded output left at {tmp_path} because it could not be "
+                   f"moved to {out_path}: {e}")
+    else:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
     result = {
         "input": input_path,
-        "output": output_path,
+        "output": str(out_path),
         "resolution": resolution,
         "crf": crf,
         "success": rc == 0,
@@ -404,8 +475,16 @@ def _collect_videos(path: Path) -> List[Path]:
 def _output_exists(v: Path, output_path: Path, single_input: bool,
                     resolution: int, audio_bitrate: int | None,
                     audio_layout: dict | None) -> bool:
-    if single_input:
-        return output_path.is_file() if output_path.suffix.lower() in VIDEO_EXTS else False
+    """Return True when an encode of `v` is already at the output location.
+
+    A single input with a video extension in `-o` is checked as a file. Every
+    other case, including a single input with a directory in `-o`, is checked
+    with the output-name pattern.
+    """
+    if single_input and output_path.suffix.lower() in VIDEO_EXTS:
+        return output_path.is_file()
+    if not output_path.is_dir():
+        return False
     pattern = f"{v.stem}_hevc_{resolution}p_cq_*"
     return bool(list(output_path.glob(pattern)))
 
@@ -441,8 +520,14 @@ def main() -> None:
                         help="Downmix audio to this layout (e.g. 'stereo', '2.1', "
                              "'5.1'). Only applies with --audio. Raises error if "
                              "source lacks LFE when target requires it.")
-    parser.add_argument("--reset", action="store_true",
-                        help="Re-encode even if output already exists")
+    parser.add_argument("--output-force", action="store_true",
+                        dest="output_force",
+                        help="Replace the output file if it already exists. "
+                             "Re-runs the analysis and the encode.")
+    parser.add_argument("--input-upscale", action="store_true",
+                        dest="input_upscale",
+                        help="Allow a target larger than the source. "
+                             "Default: refuse.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Show analysis result but skip encoding")
     args = parser.parse_args()
@@ -519,13 +604,30 @@ def main() -> None:
                              f"'{args.audio_channels}' requires LFE but source "
                              f"layout '{info['layout']}' has none")
 
-        if not args.reset and _output_exists(
+        if not args.output_force and _output_exists(
             v, output_path, single_input, args.resolution,
             args.audio_bitrate, audio_layout
         ):
             print(f"{prefix} Output exists, skipping")
             results.append({"input": str(v), "success": True, "skipped": True})
             continue
+
+        if not args.input_upscale:
+            try:
+                meta = _ffprobe_meta(ffprobe, str(v))
+            except RuntimeError as e:
+                print(f"Analysis failed for {v.name}: {e}", file=sys.stderr)
+                results.append({"input": str(v), "success": False, "error": str(e)})
+                continue
+            src_w = meta["width"]
+            src_h = meta["height"]
+            if _is_upscale(src_w, src_h, args.resolution):
+                tgt_w, tgt_h = _target_dimensions(src_w, src_h, args.resolution)
+                msg = (f"Output would be {tgt_w}x{tgt_h} from a {src_w}x{src_h} "
+                       f"source. Pass --input-upscale or lower -r.")
+                print(f"{prefix}{msg}", file=sys.stderr)
+                results.append({"input": str(v), "success": False, "error": msg})
+                continue
 
         print(f"{prefix}[1/4] Analyzing video...")
 
